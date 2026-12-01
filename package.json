@@ -9,6 +9,7 @@
     "dev:web": "vite --config web/vite.config.ts",
     "build:web": "vite build --config web/vite.config.ts",
     "deploy": "wrangler deploy",
+    "deploy:ci": "wrangler deploy -c wrangler.ci.jsonc",
     "cf-typegen": "wrangler types -c wrangler.example.jsonc",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "test": "vitest run",
