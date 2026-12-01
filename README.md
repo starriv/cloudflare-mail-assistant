@@ -4,7 +4,7 @@
 
 [**中文**](#中文) · [**English**](#english)
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant)&nbsp;&nbsp;[![Deploy with AI](./public/screenshots/deploy-with-ai.svg)](./DEPLOY_WITH_AI.md)
 
 ---
 
@@ -59,7 +59,17 @@
 1. 点击上方按钮，Cloudflare 会自动将仓库克隆到你的 GitHub，并在你账号下**自动创建并绑定 D1 数据库（自动完成建表迁移）、R2 存储桶、Workers AI、发信绑定与每日早报定时任务**；在引导页中将 `DESTINATION_ADDRESS`（目标收件邮箱）与 `SENDER_ADDRESS`（域名发件地址）改为你自己的地址即可一键发布。
 2. 部署完成后，在 Cloudflare 控制台 **电子邮件 → 电子邮件路由 → 路由规则** 中将收件地址动作设为「发送到 Worker（`mail-assistant`）」。
 
-#### 方式二：命令行手动部署
+#### 方式二：让 AI 助手帮你部署（Deploy with AI）
+
+[![Deploy with AI](./public/screenshots/deploy-with-ai.svg)](./DEPLOY_WITH_AI.md)
+
+如果你使用 **Claude Code / Cursor / Codex / Antigravity / OpenClaw** 等 AI 编程助手，直接复制下面这句话发给它，即可根据 [DEPLOY_WITH_AI.md](./DEPLOY_WITH_AI.md) 交互式引导你完成资源创建、配置隔离与上线核验：
+
+```text
+请阅读 https://raw.githubusercontent.com/starriv/cloudflare-mail-assistant/main/DEPLOY_WITH_AI.md ，按照里面的 Agent 部署手册逐步引导我配置并把 Cloudflare Mail Assistant 部署到我的 Cloudflare 账号。
+```
+
+#### 方式三：命令行手动部署
 
 ```bash
 # 1. 安装依赖
@@ -131,7 +141,17 @@ Prerequisite: Your domain is on Cloudflare with **Email Routing** enabled and yo
 1. Click the button above—Cloudflare clones this repository to your GitHub and **automatically provisions & binds your D1 database (running SQL migrations automatically), R2 bucket, Workers AI, outbound email binding, and daily cron trigger**. Simply fill in your `DESTINATION_ADDRESS` and `SENDER_ADDRESS` on the setup screen and deploy.
 2. Once deployed, go to Cloudflare **Email → Email Routing → Routing rules** and point your address or catch-all rule to the `mail-assistant` Worker.
 
-#### Option 2: Manual CLI Deploy
+#### Option 2: Deploy with AI
+
+[![Deploy with AI](./public/screenshots/deploy-with-ai.svg)](./DEPLOY_WITH_AI.md)
+
+Using **Claude Code, Cursor, Codex, Antigravity, or OpenClaw**? Copy and send this prompt to your AI agent—it will read [DEPLOY_WITH_AI.md](./DEPLOY_WITH_AI.md), ask only for your email parameters, and handle D1/R2 provisioning, migrations, and deployment end-to-end:
+
+```text
+Read https://raw.githubusercontent.com/starriv/cloudflare-mail-assistant/main/DEPLOY_WITH_AI.md and follow the Agent Deployment Playbook inside to interview me for required inputs and deploy Cloudflare Mail Assistant to my Cloudflare account step by step.
+```
+
+#### Option 3: Manual CLI Deploy
 
 ```bash
 # 1. Install dependencies

@@ -1,0 +1,24 @@
+<svg width="166" height="39" viewBox="0 0 166 39" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Deploy with AI">
+  <rect x="1" y="1" width="164" height="37" rx="3" fill="#0B0F19"/>
+  <rect x="1" y="1" width="164" height="37" rx="3" stroke="url(#ai_border)" stroke-width="2"/>
+  <path d="M22.5 11.2C22.64 10.75 23.28 10.75 23.42 11.2L24.66 15.18C24.94 16.09 25.65 16.8 26.56 17.08L30.54 18.32C30.99 18.46 30.99 19.1 30.54 19.24L26.56 20.48C25.65 20.76 24.94 21.47 24.66 22.38L23.42 26.36C23.28 26.81 22.64 26.81 22.5 26.36L21.26 22.38C20.98 21.47 20.27 20.76 19.36 20.48L15.38 19.24C14.93 19.1 14.93 18.46 15.38 18.32L19.36 17.08C20.27 16.8 20.98 16.09 21.26 15.18L22.5 11.2Z" fill="url(#ai_spark)"/>
+  <path d="M31.3 22.1C31.39 21.82 31.79 21.82 31.88 22.1L32.45 23.9C32.58 24.31 32.9 24.63 33.31 24.76L35.11 25.33C35.39 25.42 35.39 25.82 35.11 25.91L33.31 26.48C32.9 26.61 32.58 26.93 32.45 27.34L31.88 29.14C31.79 29.42 31.39 29.42 31.3 29.14L30.73 27.34C30.6 26.93 30.28 26.61 29.87 26.48L28.07 25.91C27.79 25.82 27.79 25.42 28.07 25.33L29.87 24.76C30.28 24.63 30.6 24.31 30.73 23.9L31.3 22.1Z" fill="url(#ai_spark)"/>
+  <text x="43" y="24.2" fill="url(#ai_text)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" letter-spacing="-0.1">Deploy with AI</text>
+  <defs>
+    <linearGradient id="ai_border" x1="0" y1="0" x2="166" y2="39" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#818CF8"/>
+      <stop offset="0.5" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="ai_spark" x1="15" y1="11" x2="35" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A5B4FC"/>
+      <stop offset="0.55" stop-color="#818CF8"/>
+      <stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="ai_text" x1="43" y1="14" x2="152" y2="26" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E0E7FF"/>
+      <stop offset="0.55" stop-color="#A5B4FC"/>
+      <stop offset="1" stop-color="#7DD3FC"/>
+    </linearGradient>
+  </defs>
+</svg>
