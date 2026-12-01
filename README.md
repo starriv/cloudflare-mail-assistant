@@ -33,7 +33,7 @@
 
 ### 核心体验
 
-- **关键信息秒提炼**：自动提取验证码、金额、截止日期与快递单号，重要或疑难邮件自动双模型复核。
+- **关键信息秒提炼**：自动提取验证码、金额、截止日期与快递单号，支持通过 `Workers AI` 自动解析 **PDF / Office / CSV** 账单与发票附件，重要或疑难邮件自动双模型复核。
 - **邮件 + Telegram 双端**：支持锁屏预览优化、验证码防窥遮罩、一键复制与非紧急通知静音。
 - **清爽多语言 Web 看板**：内置 **简体中文 / 繁體中文 / English** 与日夜双主题，随时查看趋势统计、检索邮件并下载 `.eml` 原文。
 - **在线调优与历史试跑**：网页直接改黑白名单、分类策略与提示词，保存前可用历史邮件一键「试跑」对比效果。
@@ -115,7 +115,7 @@ Indie developers and personal domain owners often expose multiple addresses via 
 
 ### Highlights
 
-- **Key Info at a Glance**: Extracts OTPs, amounts, deadlines, and tracking numbers, with two-stage AI review for ambiguous or high-stakes mail.
+- **Key Info at a Glance**: Extracts OTPs, amounts, deadlines, and tracking numbers—including automatic **PDF / Office / CSV** invoice & statement attachment parsing via Workers AI `toMarkdown`, with two-stage AI review for ambiguous or high-stakes mail.
 - **Email + Telegram**: Lock-screen friendly alerts, spoiler-masked OTPs with one-tap copy, and quiet delivery for non-urgent updates.
 - **Clean Multilingual Dashboard**: Built-in **English / 简体中文 / 繁體中文** and light/dark themes to inspect stats, search history, and download raw `.eml` files.
 - **Live Rules & Dry-Run**: Tweak sender rules, categories, and AI prompts in the browser—and dry-run against past emails before saving.
