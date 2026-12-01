@@ -1,0 +1,161 @@
+import type { RangeKey } from "@server/dashboard/contract";
+import type { Action, Category } from "@server/domain/types";
+import { ACTIONS, CATEGORIES } from "@server/domain/types";
+import { useCallback, useSyncExternalStore } from "react";
+
+export const RANGE_DAYS: Record<RangeKey, number> = { "1d": 1, "7d": 7, "30d": 30 };
+export const DEFAULT_RANGE: RangeKey = "7d";
+
+export interface ViewState {
+  range: RangeKey;
+  q: string;
+  action: Action | "";
+  category: Category | "";
+  escalated: boolean;
+  id: string;
+}
+
+export type Filters = Omit<ViewState, "id">;
+
+const isRange = (v: string | null): v is RangeKey => v !== null && v in RANGE_DAYS;
+const oneOf = <T extends string>(list: readonly T[], v: string | null): T | "" =>
+  v !== null && (list as readonly string[]).includes(v) ? (v as T) : "";
+
+export function parseViewState(search: string): ViewState {
+  const p = new URLSearchParams(search);
+  const range = p.get("range");
+  return {
+    range: isRange(range) ? range : DEFAULT_RANGE,
+    q: (p.get("q") ?? "").trim(),
+    action: oneOf(ACTIONS, p.get("action")),
+    category: oneOf(CATEGORIES, p.get("category")),
+    escalated: p.get("escalated") === "1",
+    id: p.get("id") ?? "",
+  };
+}
+
+export function serializeViewState(s: ViewState): string {
+  const p = new URLSearchParams();
+  if (s.range !== DEFAULT_RANGE) p.set("range", s.range);
+  if (s.q) p.set("q", s.q);
+  if (s.action) p.set("action", s.action);
+  if (s.category) p.set("category", s.category);
+  if (s.escalated) p.set("escalated", "1");
+  if (s.id) p.set("id", s.id);
+  const qs = p.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export function hasActiveFilters(f: Filters): boolean {
+  return Boolean(f.q || f.action || f.category || f.escalated);
+}
+
+export const CHANGE = "viewstatechange";
+
+let lastLocation =
+  typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "";
+
+function subscribe(onChange: () => void): () => void {
+  const handlePopState = () => {
+    const nextLocation = `${window.location.pathname}${window.location.search}`;
+    const prevPath = lastLocation.split("?")[0] ?? "";
+    if (prevPath && prevPath !== window.location.pathname && guard?.()) {
+      window.history.pushState(null, "", lastLocation);
+      setPending(nextLocation);
+      return;
+    }
+    lastLocation = nextLocation;
+    onChange();
+  };
+  window.addEventListener("popstate", handlePopState);
+  window.addEventListener(CHANGE, onChange);
+  return () => {
+    window.removeEventListener("popstate", handlePopState);
+    window.removeEventListener(CHANGE, onChange);
+  };
+}
+
+const getSearch = () => window.location.search;
+const getPath = () => window.location.pathname;
+
+export type Page = "overview" | "messages" | "rules" | "settings";
+
+export const PAGE_PATH: Record<Page, string> = {
+  overview: "/dashboard/",
+  messages: "/dashboard/messages",
+  rules: "/dashboard/rules",
+  settings: "/dashboard/settings",
+};
+
+export function pageOf(pathname: string): Page {
+  const p = pathname.replace(/\/+$/, "");
+  if (p === "/dashboard/messages") return "messages";
+  if (p === "/dashboard/rules") return "rules";
+  if (p === "/dashboard/settings") return "settings";
+  return "overview";
+}
+
+export function usePage(): Page {
+  return pageOf(useSyncExternalStore(subscribe, getPath));
+}
+
+let guard: (() => boolean) | null = null;
+let pending: string | null = null;
+const pendingListeners = new Set<() => void>();
+
+export function setNavigationGuard(fn: (() => boolean) | null): void {
+  guard = fn;
+}
+
+function setPending(to: string | null) {
+  pending = to;
+  for (const l of pendingListeners) l();
+}
+
+export function usePendingNavigation(): [string | null, (confirm: boolean) => void] {
+  const to = useSyncExternalStore(
+    (cb) => {
+      pendingListeners.add(cb);
+      return () => pendingListeners.delete(cb);
+    },
+    () => pending,
+  );
+  const resolve = useCallback((confirm: boolean) => {
+    const target = pending;
+    setPending(null);
+    if (confirm && target) go(target);
+  }, []);
+  return [to, resolve];
+}
+
+function go(to: string) {
+  window.history.pushState(null, "", to);
+  lastLocation = `${window.location.pathname}${window.location.search}`;
+  window.scrollTo(0, 0);
+  window.dispatchEvent(new Event(CHANGE));
+}
+
+export function navigate(to: string): void {
+  if (guard?.()) {
+    setPending(to);
+    return;
+  }
+  go(to);
+}
+
+export function useViewState(): [
+  ViewState,
+  (patch: Partial<ViewState>, opts?: { replace?: boolean }) => void,
+] {
+  const search = useSyncExternalStore(subscribe, getSearch);
+  const state = parseViewState(search);
+  const update = useCallback((patch: Partial<ViewState>, opts: { replace?: boolean } = {}) => {
+    const next = { ...parseViewState(window.location.search), ...patch };
+    const url = `${window.location.pathname}${serializeViewState(next)}`;
+    if (opts.replace) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+    lastLocation = `${window.location.pathname}${window.location.search}`;
+    window.dispatchEvent(new Event(CHANGE));
+  }, []);
+  return [state, update];
+}

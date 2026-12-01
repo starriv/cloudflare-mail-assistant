@@ -1,0 +1,78 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mail-assistant",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // 部署和 wrangler dev 前先构建看板前端（web/ → public/dashboard）
+  "build": { "command": "npm run build:web", "watch_dir": "web/src" },
+
+  // 看板静态资源。run_worker_first：所有请求先经过 Worker 鉴权，再取静态文件
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+
+  // Workers AI：分类和摘要
+  "ai": { "binding": "AI" },
+
+  // 发送摘要和日报。收件人必须是邮件路由里已验证的目标地址。
+  "send_email": [{ "name": "MAILER" }],
+
+  // 分类记录和日报队列
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mail-assistant",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // 原始邮件归档（.eml），配合 R2 生命周期规则自动过期
+  "r2_buckets": [{ "binding": "RAW_MAIL", "bucket_name": "mail-assistant-raw" }],
+
+  // 每天 UTC 00:00 发日报（北京时间 08:00）
+  "triggers": { "crons": ["0 0 * * *"] },
+
+  "vars": {
+    // 摘要、日报、兜底转发都发到这里（必须已在邮件路由中验证）
+    "DESTINATION_ADDRESS": "you@example.com",
+    // 发件地址，必须在开启了邮件路由的域名下
+    "SENDER_ADDRESS": "assistant@your-domain.com",
+    "SENDER_NAME": "邮件助手",
+    // tiered：Clairic 先提取，拿不准或后果严重时交给通用模型复核；llm / clairic：只用一种
+    "CLASSIFIER_MODE": "tiered",
+    // 通用模型：负责复核和写摘要
+    "LLM_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    // 提取模型：类别、金额、日期、验证码，逐字段带置信度
+    "CLAIRIC_MODEL": "@cf/cloudflare/clairic",
+    // Clairic 类别置信度低于该值时升级复核
+    "ESCALATION_CONFIDENCE": "0.8",
+    // 交给 Clairic 的正文上限，正文越长越慢越贵
+    "CLAIRIC_MAX_BODY_CHARS": "2500",
+    // 可选：AI Gateway 名称。留空则直连 Workers AI
+    "AI_GATEWAY_ID": "",
+    // 是否在网关日志中保存提示词和输出（会包含邮件内容）
+    "AI_GATEWAY_COLLECT_LOG": "false",
+    // summary：只发摘要邮件并附原文 .eml；forward：只转发原文；both：两者都发
+    "IMMEDIATE_DELIVERY": "summary",
+    // 逗号分隔。完整地址或 @domain.com（含子域名）。白名单需要 DMARC 通过才生效
+    "ALLOWLIST": "",
+    "BLOCKLIST": "",
+    // AI 判为垃圾的置信度达到该值才隔离，否则放进日报
+    "SPAM_CONFIDENCE_THRESHOLD": "0.8",
+    // 只信任该 authserv-id 后缀写入的 SPF/DKIM/DMARC 结果
+    "TRUSTED_AUTHSERV_SUFFIX": "cloudflare.net",
+    "MAX_BODY_CHARS": "6000",
+    "RETENTION_DAYS": "30",
+    "TIMEZONE": "Asia/Shanghai",
+    // Telegram 推送（可选）：机器人令牌是 secret，用 `npx wrangler secret put TELEGRAM_BOT_TOKEN` 设置；
+    // 会话 id 在看板设置页「查找会话」里找到后填这里。推送开关在设置页
+    "TELEGRAM_CHAT_ID": "",
+    // 看板地址，通知里的「在看板中查看」按钮用
+    "DASHBOARD_URL": "",
+    // 看板登录交给 Cloudflare Access。团队域名形如 https://<团队名>.cloudflareaccess.com
+    "ACCESS_TEAM_DOMAIN": "",
+    // Access 应用的 Application Audience (AUD) 标签。两项任一为空，看板返回 503
+    "ACCESS_AUD": ""
+  }
+}

@@ -1,0 +1,123 @@
+# Cloudflare Mail Assistant
+
+**为 Cloudflare 邮件路由打造的 AI 助手，帮你轻松管理域名邮箱 · AI Assistant Built for Cloudflare Email Routing to Effortlessly Manage Your Domain Inbox**
+
+[**中文**](#中文) · [**English**](#english)
+
+---
+
+## 中文
+
+为你的 Cloudflare 托管邮件路由提供智能的 Ai 分类、摘要、推送等功能，运行在 **Cloudflare Worker** 充分利用 Cloudflare 生态. 无需自备服务器
+
+- **即时直达**：验证码、待办账单、个人重要来信 → 秒发精炼摘要卡片（附 `.eml` 原文），标题直接展示验证码，可同步推送到 **Telegram**。
+- **每日早报**：订阅周刊、促销广告、常规通知 → 白天免打扰，每天早上汇总成一封分类早报，每封一句话摘要。
+- **静默隔离**：黑名单、伪造发件人、垃圾钓鱼 → 拦截不进收件箱，仅在早报末尾备案，原文留存 R2 到期自动清理。
+- **永不丢信**：AI 只分流不删信；任何环节出错都会自动退回**原样转发**。
+
+### 界面预览
+
+|                    总览与每日趋势统计                    |                 收信检索与 AI 摘要 / 关键信息抽屉                  |
+| :------------------------------------------------------: | :----------------------------------------------------------------: |
+| ![总览看板](./public/screenshots/dashboard-overview.png) | ![收信记录与详情抽屉](./public/screenshots/dashboard-messages.png) |
+|          **AI 分类策略、自定义 Prompt 与试跑**           |               **多语言偏好、Telegram 与双引擎配置**                |
+| ![AI 分流规则](./public/screenshots/dashboard-rules.png) | ![设置与 AI 模型配置](./public/screenshots/dashboard-settings.png) |
+
+### 核心体验
+
+- **关键信息秒提炼**：自动提取验证码、金额、截止日期与快递单号，重要或疑难邮件自动双模型复核。
+- **邮件 + Telegram 双端**：支持锁屏预览优化、验证码防窥遮罩、一键复制与非紧急通知静音。
+- **清爽多语言 Web 看板**：内置 **简体中文 / 繁體中文 / English** 与日夜双主题，随时查看趋势统计、检索邮件并下载 `.eml` 原文。
+- **在线调优与历史试跑**：网页直接改黑白名单、分类策略与提示词，保存前可用历史邮件一键「试跑」对比效果。
+- **数据私有 & 零成本起步**：全程留在你自己的 Cloudflare 账号内（数据库只存摘要不存正文），个人日常收信通常在免费额度内。
+
+### 架构
+
+充分利用 **Cloudflare Worker** 生态，无需任何外部后端，直接串联 Cloudflare 原生服务完成收信、AI 提炼、存储与看板托管：
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./public/screenshots/architecture-zh-dark.svg">
+  <img alt="Mail Assistant 现代卡片架构图" src="./public/screenshots/architecture-zh.svg" width="100%">
+</picture>
+
+### 快速部署
+
+前提：域名已接入 Cloudflare 并开启 **Email Routing**，目标收件邮箱已验证。
+
+```bash
+# 1. 安装依赖并复制配置模板
+npm install
+cp wrangler.example.jsonc wrangler.jsonc
+
+# 2. 创建 D1 数据库（把输出的 database_id 填入 wrangler.jsonc）并初始化表
+npx wrangler d1 create mail-assistant
+npm run db:migrate:remote
+
+# 3. 创建 R2 原文归档桶（30 天自动过期）
+npx wrangler r2 bucket create mail-assistant-raw
+npx wrangler r2 bucket lifecycle add mail-assistant-raw expire-raw --expire-days 30 -y
+
+# 4. 在 wrangler.jsonc 中填好收发信地址（DESTINATION_ADDRESS / SENDER_ADDRESS）后部署
+npm run deploy
+```
+
+最后在 Cloudflare **邮件路由 → 路由规则** 中将收件地址动作设为「发送到 Worker（`mail-assistant`）」即可。如需开启 Web 看板（Access）或 Telegram 推送，按 `wrangler.example.jsonc` 中的注释补充配置即可。
+
+---
+
+## English
+
+Brings smart AI classification, summaries, and multi-channel notifications to your Cloudflare Email Routing—running on **Cloudflare Workers** to fully leverage the native Cloudflare ecosystem, with zero servers to maintain.
+
+- **Instant Delivery**: OTPs, bills, action items, and personal emails → delivered immediately as a clean summary card (with `.eml` attached) and optional **Telegram** push.
+- **Morning Digest**: Newsletters, promotions, and routine alerts → held quietly and batched into one categorized morning digest with one-line summaries.
+- **Safe Quarantine**: Blocked senders, spoofed mail, and spam/phishing → kept out of your inbox, noted at the end of the digest, with raw `.eml` auto-expiring in R2.
+- **Zero Mail Lost**: AI never deletes mail—any unexpected error automatically falls back to **forwarding the original email**.
+
+### Product Preview
+
+|                   Overview & Daily Volume Trends                   |                Messages & AI Extracted Details Drawer                |
+| :----------------------------------------------------------------: | :------------------------------------------------------------------: |
+| ![Overview Dashboard](./public/screenshots/dashboard-overview.png) | ![Messages & AI Drawer](./public/screenshots/dashboard-messages.png) |
+|             **AI Categories, Custom Prompt & Dry-Run**             |              **Multilingual, Telegram Push & Dual-AI**               |
+|   ![AI Routing Rules](./public/screenshots/dashboard-rules.png)    | ![Settings & AI Models](./public/screenshots/dashboard-settings.png) |
+
+### Highlights
+
+- **Key Info at a Glance**: Extracts OTPs, amounts, deadlines, and tracking numbers, with two-stage AI review for ambiguous or high-stakes mail.
+- **Email + Telegram**: Lock-screen friendly alerts, spoiler-masked OTPs with one-tap copy, and quiet delivery for non-urgent updates.
+- **Clean Multilingual Dashboard**: Built-in **English / 简体中文 / 繁體中文** and light/dark themes to inspect stats, search history, and download raw `.eml` files.
+- **Live Rules & Dry-Run**: Tweak sender rules, categories, and AI prompts in the browser—and dry-run against past emails before saving.
+- **Private & Free-Tier Friendly**: Everything stays in your Cloudflare account (D1 stores summaries only, never email bodies), typically within Cloudflare's free tier.
+
+### Architecture
+
+Fully leveraging the **Cloudflare Workers** ecosystem with zero external backends—natively chaining Cloudflare services for inbound routing, AI extraction, storage, and dashboard hosting:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./public/screenshots/architecture-en-dark.svg">
+  <img alt="Mail Assistant Architecture" src="./public/screenshots/architecture-en.svg" width="100%">
+</picture>
+
+### Quick Start
+
+Prerequisite: Your domain is on Cloudflare with **Email Routing** enabled and your destination inbox verified.
+
+```bash
+# 1. Install dependencies & create config
+npm install
+cp wrangler.example.jsonc wrangler.jsonc
+
+# 2. Create D1 database (paste database_id into wrangler.jsonc) & run migrations
+npx wrangler d1 create mail-assistant
+npm run db:migrate:remote
+
+# 3. Create R2 archive bucket with 30-day auto-expiry
+npx wrangler r2 bucket create mail-assistant-raw
+npx wrangler r2 bucket lifecycle add mail-assistant-raw expire-raw --expire-days 30 -y
+
+# 4. Set DESTINATION_ADDRESS and SENDER_ADDRESS in wrangler.jsonc, then deploy
+npm run deploy
+```
+
+Finally, point your Cloudflare **Email Routing** rule to the `mail-assistant` Worker. Optional Web Dashboard (Cloudflare Access) and Telegram settings are documented inline in `wrangler.example.jsonc`.

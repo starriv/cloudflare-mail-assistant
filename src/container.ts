@@ -1,0 +1,175 @@
+import { SendEmailMailer } from "./adapters/cloudflare-email";
+import { D1DashboardRepository } from "./adapters/d1-dashboard";
+import { D1PolicyStore } from "./adapters/d1-policy-store";
+import { D1MessageStore } from "./adapters/d1-store";
+import { R2RawArchive, R2RawReader } from "./adapters/r2-archive";
+import { createClassifier } from "./classify/factory";
+import { instructionsFrom } from "./classify/instructions";
+import type { AiRunner } from "./classify/runtime";
+import { escalationPolicyFrom } from "./classify/tiered/escalation";
+import { type Config, loadConfig, TELEGRAM_TOKEN_PATTERN } from "./config";
+import { CloudflareAccessVerifier, LocalDevAccessVerifier } from "./dashboard/access";
+import type { PolicyApiDeps } from "./dashboard/policy-api";
+import type { DashboardDeps } from "./dashboard/router";
+import type { Logger } from "./lib/logger";
+import { createChannels } from "./notify/factory";
+import { TelegramApi } from "./notify/telegram/api";
+import type { EmailDeps } from "./pipeline/handle-email";
+import type { DigestDeps } from "./pipeline/run-digest";
+import { applySettings, loadPolicy, resolve } from "./policy/policy";
+import type { Rules } from "./policy/schema";
+import type { Classifier } from "./ports";
+
+const envConfig = (env: Env): Config => loadConfig(env as unknown as Record<string, unknown>);
+
+function classifierFor(env: Env, config: Config, rules: Rules): Classifier {
+  return createClassifier(env.AI as unknown as AiRunner, {
+    mode: config.classifierMode,
+    llmModel: config.llmModel,
+    clairicModel: config.clairicModel,
+    maxBodyChars: config.maxBodyChars,
+    clairicMaxBodyChars: config.clairicMaxBodyChars,
+    gateway: config.aiGateway,
+    escalation: escalationPolicyFrom(rules),
+    instructions: instructionsFrom(rules),
+  });
+}
+
+export async function createEmailDeps(env: Env, logger: Logger): Promise<EmailDeps> {
+  const base = envConfig(env);
+  const policy = await loadPolicy(new D1PolicyStore(env.DB), base, logger);
+  const config = applySettings(base, policy.settings);
+  return {
+    config,
+    policy,
+    classifier: classifierFor(env, config, policy.rules),
+    mailer: new SendEmailMailer(env.MAILER),
+    channels: createChannels(config, policy.settings),
+    store: new D1MessageStore(env.DB),
+    archive: new R2RawArchive(env.RAW_MAIL),
+    logger,
+    now: () => new Date(),
+    newId: () => crypto.randomUUID(),
+  };
+}
+
+export async function createDigestDeps(env: Env, logger: Logger): Promise<DigestDeps> {
+  const base = envConfig(env);
+  const settings = await resolve(new D1PolicyStore(env.DB), "settings", base, logger);
+  const config = applySettings(base, settings.data);
+  return {
+    config,
+    mailer: new SendEmailMailer(env.MAILER),
+    channels: createChannels(config, settings.data),
+    store: new D1MessageStore(env.DB),
+    logger,
+    now: () => new Date(),
+  };
+}
+
+let cachedVerifier: { key: string; verifier: CloudflareAccessVerifier } | null = null;
+
+function accessVerifier(teamDomain: string, aud: string): CloudflareAccessVerifier {
+  const key = `${teamDomain}|${aud}`;
+  if (cachedVerifier?.key !== key) {
+    cachedVerifier = { key, verifier: new CloudflareAccessVerifier({ teamDomain, aud }) };
+  }
+  return cachedVerifier.verifier;
+}
+
+export function createDashboardDeps(env: Env, logger: Logger): DashboardDeps {
+  const vars = env as unknown as Record<string, unknown>;
+  const str = (k: string) => (typeof vars[k] === "string" ? (vars[k] as string).trim() : "");
+  const teamDomain = str("ACCESS_TEAM_DOMAIN");
+  const aud = str("ACCESS_AUD");
+  const devEmail = str("DEV_ACCESS_EMAIL");
+  const repo = new D1DashboardRepository(env.DB);
+  const raw = new R2RawReader(env.RAW_MAIL);
+  const now = () => new Date();
+  return {
+    access: devEmail
+      ? new LocalDevAccessVerifier(devEmail)
+      : teamDomain && aud
+        ? accessVerifier(teamDomain, aud)
+        : null,
+    repo,
+    raw,
+    assets: env.ASSETS,
+    policy: policyDeps(env, logger, repo, raw, teamDomain, now),
+    telegram: telegramDeps(env, logger, now),
+    timezone: str("TIMEZONE") || "Asia/Shanghai",
+    logger,
+    now,
+  };
+}
+
+function policyDeps(
+  env: Env,
+  logger: Logger,
+  repo: D1DashboardRepository,
+  raw: R2RawReader,
+  accessTeamDomain: string,
+  now: () => Date,
+): PolicyApiDeps | undefined {
+  let base: Config;
+  try {
+    base = envConfig(env);
+  } catch (err) {
+    logger.error("policy_api_unavailable", { error: String(err) });
+    return undefined;
+  }
+  const store = new D1PolicyStore(env.DB);
+  return {
+    store,
+    env: base,
+    readonly: {
+      destination: base.destination,
+      senderAddress: base.sender.address,
+      timezone: base.timezone,
+      trustedAuthservSuffix: base.trustedAuthservSuffix,
+      accessTeamDomain,
+    },
+    repo,
+    tester: {
+      repo,
+      readRaw: async (key) => {
+        const obj = await raw.getWithMeta(key);
+        if (!obj) return null;
+        return {
+          raw: new Uint8Array(await new Response(obj.body).arrayBuffer()),
+          envelopeFrom: obj.meta.envelopeFrom,
+        };
+      },
+      makeClassifier: async (rules) => {
+        const settings = await resolve(store, "settings", base, logger);
+        return classifierFor(env, applySettings(base, settings.data), rules);
+      },
+      config: base,
+      logger,
+      now,
+    },
+    logger,
+    now,
+  };
+}
+
+function telegramDeps(env: Env, logger: Logger, now: () => Date): DashboardDeps["telegram"] {
+  let base: Config;
+  try {
+    base = envConfig(env);
+  } catch {
+    return undefined;
+  }
+  const raw = (env as unknown as Record<string, unknown>).TELEGRAM_BOT_TOKEN;
+  const token =
+    typeof raw === "string" && TELEGRAM_TOKEN_PATTERN.test(raw.trim()) ? raw.trim() : null;
+  const store = new D1PolicyStore(env.DB);
+  return {
+    config: base,
+    token,
+    api: (t) => new TelegramApi(t),
+    settings: async () => (await resolve(store, "settings", base, logger)).data,
+    logger,
+    now,
+  };
+}

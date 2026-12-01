@@ -1,0 +1,53 @@
+{
+  "name": "mail-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Email Worker：用 Workers AI 给邮件路由收到的邮件分类、提取关键信息、发摘要和每日早报。",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8790",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build:web": "vite build --config web/vite.config.ts",
+    "deploy": "wrangler deploy",
+    "cf-typegen": "wrangler types -c wrangler.example.jsonc",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build:web",
+    "db:migrate:local": "wrangler d1 migrations apply mail-assistant --local",
+    "db:migrate:remote": "wrangler d1 migrations apply mail-assistant --remote",
+    "send:sample": "node scripts/send-sample.mjs"
+  },
+  "dependencies": {
+    "postal-mime": "^4.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@biomejs/biome": "^2.6.9",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.108.4",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "cn": "^0.5.2",
+    "i18next": "^27.2.10",
+    "motion": "^14.14.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.1"
+  },
+  "allowScripts": {
+    "workerd@1.20261127.1": true,
+    "esbuild@0.28.2": true
+  }
+}
