@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="planeFold" x1="490" y1="240" x2="820" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#7DD3FC"/>
+    </linearGradient>
+  </defs>
+  <path d="M 796 232 C 818 223 840 242 832 264 L 520 554 C 508 565 489 561 483 546 L 468 510 L 334 448 C 312 438 313 406 335 397 Z" fill="url(#planeFold)"/>
+</svg>

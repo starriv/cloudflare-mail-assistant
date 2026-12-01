@@ -1,24 +1,39 @@
-# Cloudflare Mail Assistant
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/mail-assistant-app-icon-dark.png">
+    <img alt="Cloudflare Mail Assistant Logo" src="./assets/brand/mail-assistant-app-icon-light.png" width="120">
+  </picture>
 
-**为 Cloudflare 邮件路由打造的 AI 助手，帮你轻松管理域名邮箱 · AI Assistant Built for Cloudflare Email Routing to Effortlessly Manage Your Domain Inbox**
+  <h1>Cloudflare Mail Assistant</h1>
 
-[**中文**](#中文) · [**English**](#english)
+  <p>
+    <strong>基于 Cloudflare 打造你的专属 AI 邮箱 · Build Your Own Personal AI Inbox on Cloudflare</strong>
+  </p>
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant)&nbsp;&nbsp;[![Deploy with AI](./public/screenshots/deploy-with-ai.svg)](./DEPLOY_WITH_AI.md)
+  <p>
+    <a href="#中文"><strong>中文</strong></a> · <a href="#english"><strong>English</strong></a>
+  </p>
+
+  <p>
+    <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant"><img alt="Deploy to Cloudflare" src="https://deploy.workers.cloudflare.com/button"></a>
+    &nbsp;&nbsp;
+    <a href="./DEPLOY_WITH_AI.md"><img alt="Deploy with AI" src="./public/screenshots/deploy-with-ai.svg"></a>
+  </p>
+</div>
 
 ---
 
 ## 中文
 
-为你的 Cloudflare 邮件路由提供智能 AI 分类、摘要提炼与多端推送，完全运行在 **Cloudflare Workers** 原生生态之上，无需自备服务器。
+只需一个托管在 Cloudflare 的域名，即可零服务器、零运维地拥有一套**完全属于你自己的 AI 邮箱**：基于 **Cloudflare Workers** 原生生态，将无限域名别名收信、AI 智能分类与摘要提炼、多端即时推送和可视化收件看板融为一体。
 
-### 使用场景
+### 为什么打造专属 AI 邮箱？
 
-作为独立开发者或个人域名用户，我们常通过 **Cloudflare Email Routing** 对外公开多个邮箱（例如产品的 `support@`、`contact@`、各平台注册专用别名，或 `catch-all` 泛解析地址）。如果全部直接原样转发，海量系统通知、营销推广和垃圾邮件会瞬间淹没你的私人主邮箱。
+拥有个人域名后，你可以借助 **Cloudflare Email Routing** 自由派生无数收信地址（如 `hi@`、`support@`、各平台注册专用别名，甚至 `catch-all` 泛解析）。但传统的原样转发只能“收信”，海量系统通知、营销邮件与垃圾广告很快就会淹没你的主邮箱。
 
-**Cloudflare Mail Assistant** 在邮件抵达私人邮箱前增加了一道 **AI 智能分拣与聚合层**：优先提炼并即时送达重要来信，将非紧急邮件汇总为每日早报，避免原始邮件洪流直接冲击你的个人收件箱：
+**Cloudflare Mail Assistant** 直接把你的域名邮箱升级为**会思考的私人 AI 收件箱**——重要信息第一时间提炼直达，低优消息自动汇总为每日早报，垃圾邮件静默隔离，并且自带清爽的专属 Web 收信看板：
 
-- **即时直达**：验证码、待办账单、个人重要来信 → 秒发精炼摘要卡片（附 `.eml` 原文），标题直接展示验证码，可同步推送到 **Telegram**。
+- **即时直达**：验证码、待办账单、个人重要来信 → AI 秒提炼关键信息并发出精炼摘要卡片（附 `.eml` 原文），标题直接展示验证码，可同步推送到 **Telegram**。
 - **每日早报**：订阅周刊、促销广告、常规通知 → 白天免打扰，每天早上汇总成一封分类早报，每封一句话摘要。
 - **静默隔离**：黑名单、伪造发件人、垃圾钓鱼 → 拦截不进收件箱，仅在早报末尾备案，原文留存 R2 到期自动清理。
 - **永不丢信**：AI 只分流不删信；任何环节出错都会自动退回**原样转发**。
@@ -27,9 +42,9 @@
 
 |                    总览与每日趋势统计                    |                 收信检索与 AI 摘要 / 关键信息抽屉                  |
 | :------------------------------------------------------: | :----------------------------------------------------------------: |
-| ![总览看板](./public/screenshots/dashboard-overview.png) | ![收信记录与详情抽屉](./public/screenshots/dashboard-messages.png) |
+| ![总览看板](./public/screenshots/dashboard-overview-zh.png) | ![收信记录与详情抽屉](./public/screenshots/dashboard-messages-zh.png) |
 |          **AI 分类策略、自定义 Prompt 与试跑**           |               **多语言偏好、Telegram 与双引擎配置**                |
-| ![AI 分流规则](./public/screenshots/dashboard-rules.png) | ![设置与 AI 模型配置](./public/screenshots/dashboard-settings.png) |
+| ![AI 分流规则](./public/screenshots/dashboard-rules-zh.png) | ![设置与 AI 模型配置](./public/screenshots/dashboard-settings-zh.png) |
 
 ### 核心体验
 
@@ -92,15 +107,15 @@ npm run deploy
 
 ## English
 
-Brings smart AI classification, summaries, and multi-channel notifications to your Cloudflare Email Routing—running on **Cloudflare Workers** to fully leverage the native Cloudflare ecosystem, with zero servers to maintain.
+Turn any domain on Cloudflare into your own **private, serverless Personal AI Inbox**—combining unlimited domain email aliases, AI classification and key-info extraction, multi-channel instant delivery, and a sleek Web inbox dashboard, all running natively on **Cloudflare Workers** with zero servers to maintain.
 
-### Use Cases
+### Why a Personal AI Inbox?
 
-Indie developers and personal domain owners often expose multiple addresses via **Cloudflare Email Routing**—such as `support@`, `contact@`, per-service sign-up aliases, or catch-all `*@your-domain.com` addresses. Forwarding everything raw quickly floods your personal inbox with routine alerts, promotions, and spam.
+With **Cloudflare Email Routing**, you can spin up unlimited custom addresses on your own domain (`hi@`, `support@`, per-service sign-up aliases, or catch-all `*@your-domain.com`). Raw forwarding alone, however, quickly floods your primary mailbox with routine alerts, promotions, and spam.
 
-**Cloudflare Mail Assistant** sits right in front of your personal inbox as an **AI triage and aggregation layer**—surfacing urgent and important messages immediately while batching low-priority mail into a clean daily digest, keeping raw traffic from overwhelming your primary inbox:
+**Cloudflare Mail Assistant** upgrades your domain email into a **personal AI-powered inbox**—instantly distilling and delivering urgent mail, rolling up low-priority updates into a calm morning briefing, quietly quarantining junk, and giving you a clean personal Web dashboard to search and manage everything:
 
-- **Instant Delivery**: OTPs, bills, action items, and personal emails → delivered immediately as a clean summary card (with `.eml` attached) and optional **Telegram** push.
+- **Instant Delivery**: OTPs, bills, action items, and personal emails → AI extracts key details and delivers a clean summary card immediately (with `.eml` attached) plus optional **Telegram** push.
 - **Morning Digest**: Newsletters, promotions, and routine alerts → held quietly and batched into one categorized morning digest with one-line summaries.
 - **Safe Quarantine**: Blocked senders, spoofed mail, and spam/phishing → kept out of your inbox, noted at the end of the digest, with raw `.eml` auto-expiring in R2.
 - **Zero Mail Lost**: AI never deletes mail—any unexpected error automatically falls back to **forwarding the original email**.
@@ -109,9 +124,9 @@ Indie developers and personal domain owners often expose multiple addresses via 
 
 |                   Overview & Daily Volume Trends                   |                Messages & AI Extracted Details Drawer                |
 | :----------------------------------------------------------------: | :------------------------------------------------------------------: |
-| ![Overview Dashboard](./public/screenshots/dashboard-overview.png) | ![Messages & AI Drawer](./public/screenshots/dashboard-messages.png) |
+| ![Overview Dashboard](./public/screenshots/dashboard-overview-en.png) | ![Messages & AI Drawer](./public/screenshots/dashboard-messages-en.png) |
 |             **AI Categories, Custom Prompt & Dry-Run**             |              **Multilingual, Telegram Push & Dual-AI**               |
-|   ![AI Routing Rules](./public/screenshots/dashboard-rules.png)    | ![Settings & AI Models](./public/screenshots/dashboard-settings.png) |
+|   ![AI Routing Rules](./public/screenshots/dashboard-rules-en.png)    | ![Settings & AI Models](./public/screenshots/dashboard-settings-en.png) |
 
 ### Highlights
 
