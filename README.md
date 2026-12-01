@@ -8,7 +8,13 @@
 
 ## 中文
 
-为你的 Cloudflare 托管邮件路由提供智能的 Ai 分类、摘要、推送等功能，运行在 **Cloudflare Worker** 充分利用 Cloudflare 生态. 无需自备服务器
+为你的 Cloudflare 邮件路由提供智能 AI 分类、摘要提炼与多端推送，完全运行在 **Cloudflare Workers** 原生生态之上，无需自备服务器。
+
+### 使用场景
+
+作为独立开发者或个人域名用户，我们常通过 **Cloudflare Email Routing** 对外公开多个邮箱（例如产品的 `support@`、`contact@`、各平台注册专用别名，或 `catch-all` 泛解析地址）。如果全部直接原样转发，海量系统通知、营销推广和垃圾邮件会瞬间淹没你的私人主邮箱。
+
+**Cloudflare Mail Assistant** 在邮件抵达私人邮箱前增加了一道 **AI 智能分拣与聚合层**：优先提炼并即时送达重要来信，将非紧急邮件汇总为每日早报，避免原始邮件洪流直接冲击你的个人收件箱：
 
 - **即时直达**：验证码、待办账单、个人重要来信 → 秒发精炼摘要卡片（附 `.eml` 原文），标题直接展示验证码，可同步推送到 **Telegram**。
 - **每日早报**：订阅周刊、促销广告、常规通知 → 白天免打扰，每天早上汇总成一封分类早报，每封一句话摘要。
@@ -68,6 +74,12 @@ npm run deploy
 ## English
 
 Brings smart AI classification, summaries, and multi-channel notifications to your Cloudflare Email Routing—running on **Cloudflare Workers** to fully leverage the native Cloudflare ecosystem, with zero servers to maintain.
+
+### Use Cases
+
+Indie developers and personal domain owners often expose multiple addresses via **Cloudflare Email Routing**—such as `support@`, `contact@`, per-service sign-up aliases, or catch-all `*@your-domain.com` addresses. Forwarding everything raw quickly floods your personal inbox with routine alerts, promotions, and spam.
+
+**Cloudflare Mail Assistant** sits right in front of your personal inbox as an **AI triage and aggregation layer**—surfacing urgent and important messages immediately while batching low-priority mail into a clean daily digest, keeping raw traffic from overwhelming your primary inbox:
 
 - **Instant Delivery**: OTPs, bills, action items, and personal emails → delivered immediately as a clean summary card (with `.eml` attached) and optional **Telegram** push.
 - **Morning Digest**: Newsletters, promotions, and routine alerts → held quietly and batched into one categorized morning digest with one-line summaries.
