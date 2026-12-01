@@ -251,6 +251,7 @@ function ToastViewport({
           const Icon = status === 'loading' ? CircleNotch : STATUS_ICON[status]
           const bump = resolveBump(toast, status)
           const { onClick: onActionClick, ...actionProps } = toast.actionProps ?? {}
+          const multiline = Boolean(toast.description || toast.actionProps)
 
           return (
             <BaseToast.Root
@@ -261,9 +262,17 @@ function ToastViewport({
               data-bump={bump}
               className="glaze-toast-root"
             >
-              <BaseToast.Content className="glaze-toast-content flex items-start gap-3">
+              <BaseToast.Content
+                className={cn(
+                  'glaze-toast-content flex gap-3',
+                  multiline ? 'items-start' : 'items-center',
+                )}
+              >
                 <span
-                  className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                  className={cn(
+                    'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
+                    multiline && 'mt-0.5',
+                  )}
                   style={{ backgroundColor: token.pillBg, color: token.ink }}
                 >
                   <Icon
