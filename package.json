@@ -6,20 +6,41 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8790",
+    "dev:local": "wrangler dev -c wrangler.local.jsonc --port 8790",
     "dev:web": "vite --config web/vite.config.ts",
     "build:web": "vite build --config web/vite.config.ts",
-    "deploy": "wrangler deploy",
+    "deploy": "npm run db:migrate:remote && wrangler deploy",
+    "deploy:local": "wrangler d1 migrations apply DB -c wrangler.local.jsonc --remote && wrangler deploy -c wrangler.local.jsonc",
     "deploy:ci": "wrangler deploy -c wrangler.ci.jsonc",
-    "cf-typegen": "wrangler types -c wrangler.example.jsonc",
+    "cf-typegen": "wrangler types",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build:web",
-    "db:migrate:local": "wrangler d1 migrations apply mail-assistant --local",
-    "db:migrate:remote": "wrangler d1 migrations apply mail-assistant --remote",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "send:sample": "node scripts/send-sample.mjs"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DESTINATION_ADDRESS": {
+        "description": "Verified destination inbox in Cloudflare Email Routing (已在邮件路由验证的目标收件邮箱，如 `you@gmail.com`)."
+      },
+      "SENDER_ADDRESS": {
+        "description": "Sender address on your Email Routing domain (开启邮件路由域名下的发件地址，如 `assistant@your-domain.com`)."
+      },
+      "TIMEZONE": {
+        "description": "IANA timezone for the daily digest (日报时区，如 `Asia/Shanghai`、`America/Los_Angeles`)."
+      },
+      "DB": {
+        "description": "D1 database for message metadata, AI summaries, and rules (仅存摘要与规则，不存邮件正文)."
+      },
+      "RAW_MAIL": {
+        "description": "R2 bucket for archiving raw `.eml` messages (原始 `.eml` 邮件归档存储桶)."
+      }
+    }
   },
   "dependencies": {
     "postal-mime": "^4.2.1",

@@ -4,6 +4,8 @@
 
 [**中文**](#中文) · [**English**](#english)
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant)
+
 ---
 
 ## 中文
@@ -48,26 +50,33 @@
 
 ### 快速部署
 
-前提：域名已接入 Cloudflare 并开启 **Email Routing**，目标收件邮箱已验证。
+前提：域名已接入 Cloudflare 并开启 **Email Routing**，目标收件邮箱已完成验证。
+
+#### 方式一：一键部署（推荐）
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant)
+
+1. 点击上方按钮，Cloudflare 会自动将仓库克隆到你的 GitHub，并在你账号下**自动创建并绑定 D1 数据库（自动完成建表迁移）、R2 存储桶、Workers AI、发信绑定与每日早报定时任务**；在引导页中将 `DESTINATION_ADDRESS`（目标收件邮箱）与 `SENDER_ADDRESS`（域名发件地址）改为你自己的地址即可一键发布。
+2. 部署完成后，在 Cloudflare 控制台 **电子邮件 → 电子邮件路由 → 路由规则** 中将收件地址动作设为「发送到 Worker（`mail-assistant`）」。
+
+#### 方式二：命令行手动部署
 
 ```bash
-# 1. 安装依赖并复制配置模板
+# 1. 安装依赖
 npm install
-cp wrangler.example.jsonc wrangler.jsonc
 
-# 2. 创建 D1 数据库（把输出的 database_id 填入 wrangler.jsonc）并初始化表
+# 2. 创建 D1 数据库（把输出的 database_id 填入 wrangler.jsonc）
 npx wrangler d1 create mail-assistant
-npm run db:migrate:remote
 
 # 3. 创建 R2 原文归档桶（30 天自动过期）
 npx wrangler r2 bucket create mail-assistant-raw
 npx wrangler r2 bucket lifecycle add mail-assistant-raw expire-raw --expire-days 30 -y
 
-# 4. 在 wrangler.jsonc 中填好收发信地址（DESTINATION_ADDRESS / SENDER_ADDRESS）后部署
+# 4. 在 wrangler.jsonc 中填好 DESTINATION_ADDRESS 与 SENDER_ADDRESS 后部署（自动执行 D1 远程迁移并构建看板）
 npm run deploy
 ```
 
-最后在 Cloudflare **邮件路由 → 路由规则** 中将收件地址动作设为「发送到 Worker（`mail-assistant`）」即可。如需开启 Web 看板（Access）或 Telegram 推送，按 `wrangler.example.jsonc` 中的注释补充配置即可。
+如需开启 Web 看板（Cloudflare Access 鉴权）或 Telegram 机器人推送，按 `wrangler.jsonc` 中的注释补充环境变量或执行 `npx wrangler secret put TELEGRAM_BOT_TOKEN` 即可。
 
 ---
 
@@ -115,21 +124,28 @@ Fully leveraging the **Cloudflare Workers** ecosystem with zero external backend
 
 Prerequisite: Your domain is on Cloudflare with **Email Routing** enabled and your destination inbox verified.
 
-```bash
-# 1. Install dependencies & create config
-npm install
-cp wrangler.example.jsonc wrangler.jsonc
+#### Option 1: One-Click Deploy (Recommended)
 
-# 2. Create D1 database (paste database_id into wrangler.jsonc) & run migrations
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant)
+
+1. Click the button above—Cloudflare clones this repository to your GitHub and **automatically provisions & binds your D1 database (running SQL migrations automatically), R2 bucket, Workers AI, outbound email binding, and daily cron trigger**. Simply fill in your `DESTINATION_ADDRESS` and `SENDER_ADDRESS` on the setup screen and deploy.
+2. Once deployed, go to Cloudflare **Email → Email Routing → Routing rules** and point your address or catch-all rule to the `mail-assistant` Worker.
+
+#### Option 2: Manual CLI Deploy
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Create D1 database (paste database_id into wrangler.jsonc)
 npx wrangler d1 create mail-assistant
-npm run db:migrate:remote
 
 # 3. Create R2 archive bucket with 30-day auto-expiry
 npx wrangler r2 bucket create mail-assistant-raw
 npx wrangler r2 bucket lifecycle add mail-assistant-raw expire-raw --expire-days 30 -y
 
-# 4. Set DESTINATION_ADDRESS and SENDER_ADDRESS in wrangler.jsonc, then deploy
+# 4. Set DESTINATION_ADDRESS and SENDER_ADDRESS in wrangler.jsonc, then deploy (runs D1 migrations & builds dashboard automatically)
 npm run deploy
 ```
 
-Finally, point your Cloudflare **Email Routing** rule to the `mail-assistant` Worker. Optional Web Dashboard (Cloudflare Access) and Telegram settings are documented inline in `wrangler.example.jsonc`.
+Optional Web Dashboard (Cloudflare Access) and Telegram notification settings (`npx wrangler secret put TELEGRAM_BOT_TOKEN`) are documented inline in `wrangler.jsonc`.
