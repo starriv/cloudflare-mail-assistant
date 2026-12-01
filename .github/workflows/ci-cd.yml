@@ -18,9 +18,9 @@ jobs:
       group: check-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: npm
@@ -49,22 +49,35 @@ jobs:
       group: cloudflare-worker-deploy
       cancel-in-progress: false
     steps:
-      - name: Check Cloudflare token
+      - name: Prepare Cloudflare credentials
         id: cf
         env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAW_CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [ -z "$CF_TOKEN" ]; then
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::CLOUDFLARE_API_TOKEN is not set; skipping GitHub Actions deploy."
-          else
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          fi
+          node -e '
+            const fs = require("node:fs");
+            const raw = (process.env.RAW_CF_TOKEN ?? "").trim();
+            if (!raw) {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "enabled=false\n");
+              console.log("::notice::CLOUDFLARE_API_TOKEN is not set; skipping GitHub Actions deploy.");
+              process.exit(0);
+            }
+            const bearer = /Bearer\s+([A-Za-z0-9_-]{30,})/i.exec(raw);
+            const kv = /CLOUDFLARE_API_TOKEN\s*=\s*["\x27]?([A-Za-z0-9_-]{30,})["\x27]?/i.exec(raw);
+            const token = bearer?.[1] ?? kv?.[1] ?? raw.replace(/^["\x27\s]+|["\x27\s]+$/g, "");
+            if (!/^[A-Za-z0-9_-]{30,}$/.test(token)) {
+              console.error("::error::CLOUDFLARE_API_TOKEN format is invalid (expected a raw Cloudflare API token string).");
+              process.exit(1);
+            }
+            console.log("::add-mask::" + token);
+            fs.appendFileSync(process.env.GITHUB_ENV, `CLOUDFLARE_API_TOKEN=${token}\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "enabled=true\n");
+          '
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.cf.outputs.enabled == 'true'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.cf.outputs.enabled == 'true'
         with:
           node-version-file: .node-version
@@ -77,7 +90,6 @@ jobs:
       - name: Apply D1 migrations
         if: steps.cf.outputs.enabled == 'true' && vars.AUTO_MIGRATE_D1 == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
         run: |
@@ -98,6 +110,5 @@ jobs:
       - name: Deploy to Cloudflare Workers
         if: steps.cf.outputs.enabled == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run deploy:ci
