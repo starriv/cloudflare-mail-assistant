@@ -1,7 +1,7 @@
 import { Desktop, Moon, Sun } from "@phosphor-icons/react";
 import type { Settings } from "@server/policy/schema";
 import { useTranslation } from "react-i18next";
-import { useSettings } from "@/api/queries";
+import { useSettings } from "@/api";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { InfoTip } from "@/components/info-tip";
 import { Checkbox } from "@/components/ui/checkbox";

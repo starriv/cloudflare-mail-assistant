@@ -1,7 +1,7 @@
 import { CaretUpDown, ShieldCheck, SignOut } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useTranslation } from "react-i18next";
-import { useMe } from "@/api/queries";
+import { useMe } from "@/api";
 import { Avatar } from "@/components/ui/avatar";
 import { Menu } from "@/components/ui/menu";
 

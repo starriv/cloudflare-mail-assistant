@@ -2,8 +2,7 @@ import { DownloadSimple, Trash } from "@phosphor-icons/react";
 import type { DetailDto } from "@server/dashboard/contract";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "@/api/client";
-import { useDeleteMessages, useMessage } from "@/api/queries";
+import { messagesApi, useDeleteMessages, useMessage } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
@@ -64,7 +63,7 @@ export function MessageDetail({ id, onClose }: { id: string; onClose: () => void
             <div className="flex items-center gap-2.5">
               {query.data.hasRaw && (
                 <a
-                  href={api.rawUrl(query.data.id)}
+                  href={messagesApi.rawUrl(query.data.id)}
                   download={`${query.data.id}.eml`}
                   className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-glaze-cta px-5 text-[14px] font-semibold text-glaze-cta-fg no-underline hover:bg-glaze-cta-hover ${PRESS_CLASS}`}
                 >

@@ -1,7 +1,7 @@
 import { Copy, MagnifyingGlass, PaperPlaneTilt, TelegramLogo } from "@phosphor-icons/react";
 import type { Settings } from "@server/policy/schema";
 import { useTranslation } from "react-i18next";
-import { useTelegramChats, useTelegramStatus, useTelegramTest } from "@/api/queries";
+import { useTelegramChats, useTelegramStatus, useTelegramTest } from "@/api";
 import { InfoTip } from "@/components/info-tip";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";

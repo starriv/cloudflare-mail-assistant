@@ -1,15 +1,8 @@
-import type {
-  ConflictBody,
-  FieldIssue,
-  PolicyMeta,
-  ValidationBody,
-} from "@server/dashboard/contract";
+import type { FieldIssue, PolicyMeta } from "@server/dashboard/contract";
 import { POLICY_SCHEMAS, type PolicyData, type PolicyKind } from "@server/policy/schema";
-import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "@/api/client";
-import { keys, useSavePolicy } from "@/api/queries";
+import { isConflictError, isValidationError, useReloadPolicy, useSavePolicy } from "@/api";
 import { useToast } from "@/components/ui/toast";
 import { type Locale, localizeValidationMessage, resolveLocale } from "@/i18n";
 import { setNavigationGuard } from "@/lib/url-state";
@@ -40,7 +33,7 @@ export function usePolicyDraft<K extends PolicyKind>(
   const [feedback, setFeedback] = useState<SaveFeedback | null>(null);
   const [loadedFrom, setLoadedFrom] = useState<string | null>(null);
   const save = useSavePolicy(kind);
-  const client = useQueryClient();
+  const reloadPolicy = useReloadPolicy(kind);
   const toast = useToast();
 
   const serverKey = server ? (server.meta?.updatedAt ?? "default") : null;
@@ -107,8 +100,8 @@ export function usePolicyDraft<K extends PolicyKind>(
 
   const reloadLatest = useCallback(() => {
     setFeedback(null);
-    void client.invalidateQueries({ queryKey: keys.policy(kind) });
-  }, [client, kind]);
+    void reloadPolicy();
+  }, [reloadPolicy]);
 
   const load = useCallback((data: PolicyData[K], label: string) => {
     setDraft(structuredClone(data));
@@ -140,17 +133,16 @@ export function usePolicyDraft<K extends PolicyKind>(
         });
         return true;
       } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          const latest = (err.body as ConflictBody | null)?.latest;
+        if (isConflictError(err)) {
+          const latest = err.body?.latest;
           setFeedback({
             kind: "conflict",
             message: latest
               ? t("policy.conflictBy", { by: latest.updatedBy })
               : t("policy.conflictError"),
           });
-        } else if (err instanceof ApiError && err.status === 422) {
-          const body = err.body as ValidationBody | null;
-          const mapped = toErrors(body?.issues ?? [], locale);
+        } else if (isValidationError(err)) {
+          const mapped = toErrors(err.body?.issues ?? [], locale);
           setErrors(mapped);
           onValidationFail?.(mapped);
           setFeedback({ kind: "invalid", message: err.message });

@@ -1,9 +1,8 @@
 import { ArrowsClockwise } from "@phosphor-icons/react";
 import type { RangeKey } from "@server/dashboard/contract";
-import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { usePageRefresh } from "@/api";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -16,25 +15,8 @@ import { UserMenu } from "./user-menu";
 export function Header({ page }: { page: Page }) {
   const { t } = useTranslation();
   const [view, setView] = useViewState();
-  const queryClient = useQueryClient();
-
   const showRangeControls = page === "overview" || page === "messages";
-  const fetching =
-    useIsFetching({
-      predicate: (q) =>
-        page === "overview"
-          ? q.queryKey[0] === "stats"
-          : q.queryKey[0] === "messages" || q.queryKey[0] === "message",
-    }) > 0;
-
-  const refresh = useCallback(() => {
-    queryClient.invalidateQueries({
-      predicate: (q) =>
-        page === "overview"
-          ? q.queryKey[0] === "stats"
-          : q.queryKey[0] === "messages" || q.queryKey[0] === "message",
-    });
-  }, [page, queryClient]);
+  const { isRefreshing: fetching, refresh } = usePageRefresh(page);
 
   const rangeOptions: SegmentedOption<RangeKey>[] = [
     { value: "1d", label: t("common.range1d") },

@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { useTranslation } from "react-i18next";
-import { useStats } from "@/api/queries";
+import { useStats } from "@/api";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { useViewState } from "@/lib/url-state";
 import { OverviewPanels } from "./overview";

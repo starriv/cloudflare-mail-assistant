@@ -1,8 +1,6 @@
-import type { SettingsResponse } from "@server/dashboard/contract";
-import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { keys, useStats } from "@/api/queries";
+import { useCachedSettings, useStats } from "@/api";
 import { Tile } from "@/components/ui/tile";
 import { OverviewPage } from "@/features/overview/overview-page";
 import { LeaveDialog } from "@/features/policy/leave-dialog";
@@ -24,10 +22,10 @@ export function App() {
   const { t, i18n } = useTranslation();
   const page = usePage();
   const [view] = useViewState();
-  const queryClient = useQueryClient();
   const stats = useStats(view.range, page === "overview");
-  const cachedSettings = queryClient.getQueryData<SettingsResponse>(keys.policy("settings"));
-  const timeZone = stats.data?.timezone ?? cachedSettings?.readonly.timezone ?? DEFAULT_TIMEZONE;
+  const cachedSettings = useCachedSettings();
+  const timeZone =
+    stats.data?.timezone ?? cachedSettings.data?.readonly.timezone ?? DEFAULT_TIMEZONE;
 
   useEffect(() => {
     if (page === "overview" && (view.id || hasActiveFilters(view))) {

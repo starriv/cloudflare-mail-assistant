@@ -2,7 +2,7 @@ import { Trash } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useDeleteMessages, useMessages } from "@/api/queries";
+import { useDeleteMessages, useMessages } from "@/api";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";

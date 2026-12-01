@@ -4,7 +4,7 @@ import type { Rules } from "@server/policy/schema";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMessages, useTestRun } from "@/api/queries";
+import { useMessages, useTestRun } from "@/api";
 import { InfoTip } from "@/components/info-tip";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";

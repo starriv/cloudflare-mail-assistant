@@ -3,7 +3,7 @@ import type { Rules } from "@server/policy/schema";
 import { RulesSchema } from "@server/policy/schema";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useRules, useSettings } from "@/api/queries";
+import { useRules, useSettings } from "@/api";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { InfoTip } from "@/components/info-tip";
 import { Button } from "@/components/ui/button";
