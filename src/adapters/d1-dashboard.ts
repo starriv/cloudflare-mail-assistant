@@ -1,5 +1,10 @@
 import { encodeCursor, type MessageQuery } from "../dashboard/query";
-import type { DashboardRepository, MessagePage, Stats } from "../dashboard/repository";
+import type {
+  DashboardRepository,
+  DeleteMessagesResult,
+  MessagePage,
+  Stats,
+} from "../dashboard/repository";
 import { ACTIONS, type Action, type Category, type MessageRecord } from "../domain/types";
 import { fromRow, type Row } from "./d1-store";
 
@@ -128,6 +133,29 @@ export class D1DashboardRepository implements DashboardRepository {
   async get(id: string): Promise<MessageRecord | null> {
     const row = await this.db.prepare("SELECT * FROM messages WHERE id = ?").bind(id).first<Row>();
     return row ? fromRow(row) : null;
+  }
+
+  async delete(ids: string[]): Promise<DeleteMessagesResult> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return { deleted: 0, rawKeys: [] };
+
+    let deleted = 0;
+    const rawKeys: string[] = [];
+    for (let i = 0; i < unique.length; i += 90) {
+      const chunk = unique.slice(i, i + 90);
+      const placeholders = chunk.map(() => "?").join(",");
+      const [found, res] = await this.db.batch([
+        this.db
+          .prepare(`SELECT raw_key FROM messages WHERE id IN (${placeholders})`)
+          .bind(...chunk),
+        this.db.prepare(`DELETE FROM messages WHERE id IN (${placeholders})`).bind(...chunk),
+      ]);
+      for (const r of rows<{ raw_key: string | null }>(found)) {
+        if (r.raw_key) rawKeys.push(r.raw_key);
+      }
+      deleted += res?.meta.changes ?? 0;
+    }
+    return { deleted, rawKeys };
   }
 }
 

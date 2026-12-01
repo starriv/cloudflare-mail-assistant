@@ -25,4 +25,9 @@ export class R2RawReader {
     const obj = await this.bucket.get(key);
     return obj ? { body: obj.body, meta: obj.customMetadata ?? {} } : null;
   }
+
+  async delete(keys: string[]): Promise<void> {
+    if (!keys.length) return;
+    await this.bucket.delete(keys);
+  }
 }

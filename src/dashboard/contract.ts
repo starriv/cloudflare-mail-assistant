@@ -22,6 +22,14 @@ export interface MessagesResponse {
   nextCursor: string | null;
 }
 
+export interface DeleteMessagesRequest {
+  ids: string[];
+}
+
+export interface DeleteMessagesResponse {
+  deleted: number;
+}
+
 export interface MeResponse {
   email: string;
   logoutUrl: string;

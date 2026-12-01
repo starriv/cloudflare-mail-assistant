@@ -26,10 +26,16 @@ export interface MessagePage {
   nextCursor: string | null;
 }
 
+export interface DeleteMessagesResult {
+  deleted: number;
+  rawKeys: string[];
+}
+
 export interface DashboardRepository {
   stats(since: Date, tzOffsetMinutes: number): Promise<Stats>;
   list(query: MessageQuery, since: Date): Promise<MessagePage>;
   get(id: string): Promise<MessageRecord | null>;
+  delete(ids: string[]): Promise<DeleteMessagesResult>;
   ruleHits(): Promise<Record<string, number>>;
 }
 

@@ -11,7 +11,8 @@ function createSqliteD1(): D1Database {
   sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
-    const stmt: Partial<D1PreparedStatement> = {
+    const stmt: Partial<D1PreparedStatement> & { __sql?: string } = {
+      __sql: sql,
       bind: (...values: unknown[]) => makeStmt(sql, values as SQLInputValue[]),
       async all<T = Record<string, unknown>>() {
         const results = sqlite.prepare(sql).all(...bound) as unknown as T[];
@@ -40,7 +41,10 @@ function createSqliteD1(): D1Database {
     prepare: (sql: string) => makeStmt(sql),
     async batch<T = unknown>(stmts: D1PreparedStatement[]) {
       const out: D1Result<T>[] = [];
-      for (const s of stmts) out.push(await s.all<T>());
+      for (const s of stmts) {
+        const rawSql = (s as unknown as { __sql?: string }).__sql?.trim().toUpperCase() ?? "";
+        out.push(rawSql.startsWith("SELECT") ? await s.all<T>() : await s.run<T>());
+      }
       return out;
     },
   } as unknown as D1Database;
@@ -188,5 +192,26 @@ describe("D1 adapters (real SQLite)", () => {
       updatedAt: "2026-11-30T00:05:00Z",
     });
     expect(await store.get("rules")).toBeNull();
+  });
+
+  it("删除待进早报的收信记录后返回 R2 key 且不再出现在早报队列与统计中", async () => {
+    const db = createSqliteD1();
+    const store = new D1MessageStore(db);
+    const repo = new D1DashboardRepository(db);
+
+    await store.save(makeRecord("d1", { action: "digest" }));
+    await store.save(makeRecord("d2", { action: "digest" }));
+    await store.save(makeRecord("q1", { action: "quarantine", rawKey: null }));
+
+    const res = await repo.delete(["d1", "q1", "missing"]);
+    expect(res).toEqual({ deleted: 2, rawKeys: ["2026/11/30/d1.eml"] });
+
+    // 每日早报只拉到未被删除的 d2
+    const undigested = await store.listUndigested(50);
+    expect(undigested.map((r) => r.id)).toEqual(["d2"]);
+
+    const stats = await repo.stats(new Date("2026-11-29T00:00:00.000Z"), 480);
+    expect(stats.total).toBe(1);
+    expect(stats.queue.pending).toBe(1);
   });
 });

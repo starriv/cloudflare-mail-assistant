@@ -1,8 +1,14 @@
 import type { Logger } from "../lib/logger";
 import { ACCESS_LOGOUT_PATH, type AccessIdentity, type AccessVerifier } from "./access";
-import type { ApiErrorBody, MeResponse, MessagesResponse, StatsResponse } from "./contract";
+import type {
+  ApiErrorBody,
+  DeleteMessagesResponse,
+  MeResponse,
+  MessagesResponse,
+  StatsResponse,
+} from "./contract";
 import { toDetailDto, toListItemDto } from "./dto";
-import { json, SECURITY_HEADERS, text, withHeaders } from "./http";
+import { BadRequest, json, readJson, SECURITY_HEADERS, text, withHeaders } from "./http";
 import { handlePolicyApi, type PolicyApiDeps } from "./policy-api";
 import { parseMessageQuery, parseStatsQuery, rangeStart } from "./query";
 import { type DashboardRepository, tzOffsetMinutes } from "./repository";
@@ -10,6 +16,7 @@ import { handleTelegramApi, type TelegramApiDeps } from "./telegram-api";
 
 export interface RawReader {
   get(key: string): Promise<ReadableStream | null>;
+  delete?(keys: string[]): Promise<void>;
 }
 
 export interface DashboardDeps {
@@ -35,7 +42,7 @@ const APP_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
 
 const READ_METHODS = new Set(["GET", "HEAD"]);
-const WRITE_METHODS = new Set(["POST", "PUT"]);
+const WRITE_METHODS = new Set(["POST", "PUT", "DELETE"]);
 
 export async function handleDashboard(
   request: Request,
@@ -82,9 +89,14 @@ export async function handleDashboard(
         const res = await handleTelegramApi(method, route, request, deps.telegram);
         if (res) return res;
       }
-      if (isWrite) return json<ApiErrorBody>({ error: "Method not allowed" }, 405);
+      if (isWrite) {
+        const res = await handleMessageWrite(method, route, request, deps, identity);
+        if (res) return res;
+        return json<ApiErrorBody>({ error: "Method not allowed" }, 405);
+      }
       return await readApi(route, url.searchParams, deps, identity);
     } catch (err) {
+      if (err instanceof BadRequest) return json<ApiErrorBody>({ error: err.message }, err.status);
       deps.logger.error("dashboard_api_failed", { path, error: String(err) });
       return json<ApiErrorBody>({ error: "读取数据失败，请稍后重试" }, 500);
     }
@@ -105,6 +117,56 @@ export async function handleDashboard(
 
 function sameOrigin(request: Request, url: URL): boolean {
   return request.headers.get("origin") === url.origin;
+}
+
+const MESSAGE_ID_PATTERN = /^[0-9a-f-]{8,64}$/i;
+const MAX_BATCH_DELETE = 100;
+
+async function handleMessageWrite(
+  method: string,
+  route: string,
+  request: Request,
+  deps: DashboardDeps,
+  identity: AccessIdentity,
+): Promise<Response | null> {
+  if (method === "DELETE") {
+    const m = /^\/messages\/([0-9a-f-]{8,64})$/i.exec(route);
+    if (!m?.[1]) return null;
+    const { deleted, rawKeys } = await deps.repo.delete([m[1]]);
+    if (!deleted) return json<ApiErrorBody>({ error: "记录不存在或已过期清理" }, 404);
+    await deleteRawBestEffort(deps, rawKeys);
+    deps.logger.info("messages_deleted", { count: deleted, by: identity.email });
+    return json<DeleteMessagesResponse>({ deleted });
+  }
+
+  if (method === "POST" && route === "/messages/delete") {
+    const body = (await readJson(request)) as Record<string, unknown> | null;
+    const rawIds = body?.ids;
+    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > MAX_BATCH_DELETE) {
+      throw new BadRequest(`请选择 1 到 ${MAX_BATCH_DELETE} 条收信记录`);
+    }
+    const ids = rawIds.filter(
+      (id): id is string => typeof id === "string" && MESSAGE_ID_PATTERN.test(id),
+    );
+    if (ids.length !== rawIds.length) {
+      throw new BadRequest("包含无效的邮件 ID");
+    }
+    const { deleted, rawKeys } = await deps.repo.delete(ids);
+    await deleteRawBestEffort(deps, rawKeys);
+    deps.logger.info("messages_deleted", { count: deleted, by: identity.email });
+    return json<DeleteMessagesResponse>({ deleted });
+  }
+
+  return null;
+}
+
+async function deleteRawBestEffort(deps: DashboardDeps, keys: string[]): Promise<void> {
+  if (!keys.length || !deps.raw.delete) return;
+  try {
+    await deps.raw.delete(keys);
+  } catch (err) {
+    deps.logger.warn("raw_delete_failed", { count: keys.length, error: String(err) });
+  }
 }
 
 async function readApi(

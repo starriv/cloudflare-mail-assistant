@@ -1,12 +1,15 @@
-import { DownloadSimple } from "@phosphor-icons/react";
+import { DownloadSimple, Trash } from "@phosphor-icons/react";
 import type { DetailDto } from "@server/dashboard/contract";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
-import { useMessage } from "@/api/queries";
+import { useDeleteMessages, useMessage } from "@/api/queries";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { HueTag } from "@/components/ui/hue-tag";
 import { StatusPill } from "@/components/ui/status-pill";
+import { useToast } from "@/components/ui/toast";
 import { resolveLocale } from "@/i18n";
 import { formatPercent, useDateFormat } from "@/lib/format";
 import { ACTION_STATUS, actionLabel, authLabel, categoryHue, pathLabel } from "@/lib/labels";
@@ -15,47 +18,111 @@ import { senderOf } from "./message-table";
 
 export function MessageDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const { t } = useTranslation();
+  const toast = useToast();
   const query = useMessage(id);
+  const del = useDeleteMessages();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
   const title = query.data
     ? query.data.subject || t("common.noSubject")
     : query.isError
       ? t("messages.detail.loadFailed")
       : t("common.loading");
 
+  async function confirmDelete() {
+    if (!query.data) return;
+    try {
+      const res = await del.mutateAsync([query.data.id]);
+      setConfirmOpen(false);
+      onClose();
+      toast({ title: t("messages.deleteSuccess", { count: res.deleted }), status: "normal" });
+    } catch (err) {
+      toast({
+        title: t("messages.deleteFailed", {
+          message: err instanceof Error ? err.message : String(err),
+        }),
+        status: "error",
+      });
+    }
+  }
+
   return (
-    <Drawer
-      open={id !== ""}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      side="right"
-      title={title}
-      description={query.data ? senderOf(query.data) : undefined}
-      footer={
-        query.data?.hasRaw ? (
-          <a
-            href={api.rawUrl(query.data.id)}
-            download={`${query.data.id}.eml`}
-            className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-glaze-cta px-5 text-[14px] font-semibold text-glaze-cta-fg no-underline hover:bg-glaze-cta-hover ${PRESS_CLASS}`}
-          >
-            <DownloadSimple size={17} weight="bold" aria-hidden="true" />
-            {t("messages.detail.downloadRaw")}
-          </a>
-        ) : undefined
-      }
-    >
-      {query.data ? (
-        <div className="flex flex-col gap-5">
-          <DetailBody m={query.data} />
-        </div>
-      ) : query.isError ? (
-        <p className="m-0 text-[14px] text-glaze-danger-fg">{query.error.message}</p>
-      ) : (
-        <p className="m-0 text-[14px] text-glaze-subtle" aria-live="polite">
-          {t("messages.detail.loading")}
-        </p>
-      )}
-    </Drawer>
+    <>
+      <Drawer
+        open={id !== ""}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConfirmOpen(false);
+            onClose();
+          }
+        }}
+        side="right"
+        title={title}
+        description={query.data ? senderOf(query.data) : undefined}
+        footer={
+          query.data ? (
+            <div className="flex items-center gap-2.5">
+              {query.data.hasRaw && (
+                <a
+                  href={api.rawUrl(query.data.id)}
+                  download={`${query.data.id}.eml`}
+                  className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-glaze-cta px-5 text-[14px] font-semibold text-glaze-cta-fg no-underline hover:bg-glaze-cta-hover ${PRESS_CLASS}`}
+                >
+                  <DownloadSimple size={17} weight="bold" aria-hidden="true" />
+                  {t("messages.detail.downloadRaw")}
+                </a>
+              )}
+              <Button
+                variant="danger"
+                size="lg"
+                onClick={() => setConfirmOpen(true)}
+                disabled={del.isPending}
+                className={query.data.hasRaw ? "shrink-0" : "w-full"}
+              >
+                <Trash size={16} weight="bold" aria-hidden="true" />
+                {t("messages.delete")}
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {query.data ? (
+          <div className="flex flex-col gap-5">
+            <DetailBody m={query.data} />
+          </div>
+        ) : query.isError ? (
+          <p className="m-0 text-[14px] text-glaze-danger-fg">{query.error.message}</p>
+        ) : (
+          <p className="m-0 text-[14px] text-glaze-subtle" aria-live="polite">
+            {t("messages.detail.loading")}
+          </p>
+        )}
+      </Drawer>
+
+      <Dialog
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          if (!open && !del.isPending) setConfirmOpen(false);
+        }}
+        title={t("messages.deleteConfirmTitle")}
+        description={t("messages.deleteConfirmDesc", { count: 1 })}
+        footer={
+          <div className="flex justify-end gap-2.5">
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmOpen(false)}
+              disabled={del.isPending}
+            >
+              {t("messages.cancel")}
+            </Button>
+            <Button variant="danger" onClick={confirmDelete} disabled={del.isPending}>
+              <Trash size={15} weight="bold" aria-hidden="true" />
+              {del.isPending ? t("messages.deleting") : t("messages.delete")}
+            </Button>
+          </div>
+        }
+      />
+    </>
   );
 }
 

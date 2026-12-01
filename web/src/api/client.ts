@@ -1,5 +1,6 @@
 import type {
   ApiErrorBody,
+  DeleteMessagesResponse,
   DetailDto,
   MeResponse,
   MessagesResponse,
@@ -42,7 +43,7 @@ function reloadForLogin(): boolean {
 }
 
 async function request<T>(
-  method: "GET" | "PUT" | "POST",
+  method: "GET" | "PUT" | "POST" | "DELETE",
   path: string,
   opts: { signal?: AbortSignal | undefined; body?: unknown } = {},
 ): Promise<T> {
@@ -93,6 +94,10 @@ export const api = {
     getJson<MessagesResponse>(`/messages?${messageParams(filters, cursor)}`, signal),
   message: (id: string, signal?: AbortSignal) =>
     getJson<DetailDto>(`/messages/${encodeURIComponent(id)}`, signal),
+  deleteMessage: (id: string) =>
+    request<DeleteMessagesResponse>("DELETE", `/messages/${encodeURIComponent(id)}`),
+  deleteMessages: (ids: string[]) =>
+    request<DeleteMessagesResponse>("POST", "/messages/delete", { body: { ids } }),
   rawUrl: (id: string) => `${API_BASE}/messages/${encodeURIComponent(id)}/raw`,
   settings: (signal?: AbortSignal) => getJson<SettingsResponse>("/settings", signal),
   rules: (signal?: AbortSignal) => getJson<RulesResponse>("/rules", signal),

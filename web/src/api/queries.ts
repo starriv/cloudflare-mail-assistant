@@ -66,6 +66,20 @@ export function useMessage(id: string) {
   });
 }
 
+export function useDeleteMessages() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      ids.length === 1 && ids[0] ? api.deleteMessage(ids[0]) : api.deleteMessages(ids),
+    onSuccess: (_res, ids) => {
+      for (const id of ids) client.removeQueries({ queryKey: keys.message(id) });
+      void client.invalidateQueries({ queryKey: ["messages"] });
+      void client.invalidateQueries({ queryKey: ["stats"] });
+      void client.invalidateQueries({ queryKey: ["policy", "rules"] });
+    },
+  });
+}
+
 export function useSettings() {
   return useQuery({
     queryKey: keys.policy("settings"),

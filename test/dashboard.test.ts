@@ -55,7 +55,13 @@ const stats: Stats = {
 };
 
 function makeDeps(overrides: Partial<DashboardDeps> = {}) {
-  const calls: { since?: Date; offset?: number; listQuery?: unknown } = {};
+  const calls: {
+    since?: Date;
+    offset?: number;
+    listQuery?: unknown;
+    deletedIds?: string[];
+    deletedRawKeys?: string[];
+  } = {};
   const repo: DashboardRepository = {
     async stats(since, offset) {
       calls.since = since;
@@ -69,6 +75,14 @@ function makeDeps(overrides: Partial<DashboardDeps> = {}) {
     async get(id) {
       return id === record.id ? record : null;
     },
+    async delete(ids) {
+      calls.deletedIds = ids;
+      const matched = ids.includes(record.id);
+      return {
+        deleted: matched ? 1 : 0,
+        rawKeys: matched && record.rawKey ? [record.rawKey] : [],
+      };
+    },
     async ruleHits() {
       return {};
     },
@@ -76,7 +90,12 @@ function makeDeps(overrides: Partial<DashboardDeps> = {}) {
   const deps: DashboardDeps = {
     access: fakeAccess,
     repo,
-    raw: { get: async () => new Response("raw eml").body },
+    raw: {
+      get: async () => new Response("raw eml").body,
+      delete: async (keys) => {
+        calls.deletedRawKeys = keys;
+      },
+    },
     assets: {
       fetch: async () =>
         new Response("<html>app</html>", { headers: { "Content-Type": "text/html" } }),
@@ -259,10 +278,18 @@ describe("handleDashboard", () => {
     );
     expect(sameSite?.status).toBe(405);
     const del = await handleDashboard(
-      await authedRequest("/dashboard/api/rules", { method: "DELETE" }),
+      await authedRequest("/dashboard/api/rules", {
+        method: "DELETE",
+        headers: { origin: "https://mail-assistant.example" },
+      }),
       deps,
     );
     expect(del?.status).toBe(405);
+    const patch = await handleDashboard(
+      await authedRequest("/dashboard/api/rules", { method: "PATCH" }),
+      deps,
+    );
+    expect(patch?.status).toBe(405);
   });
 
   it("规则和设置页面返回同一个单页应用", async () => {
@@ -424,5 +451,77 @@ describe("LocalDevAccessVerifier", () => {
       await dev.verify(new Request("https://mail-assistant.myteam.workers.dev/dashboard/")),
     ).toBeNull();
     expect(await dev.verify(new Request("https://localhost.evil.example/dashboard/"))).toBeNull();
+  });
+});
+
+describe("messages delete API", () => {
+  const ORIGIN = { Origin: "https://mail-assistant.example" };
+
+  it("单条删除同步清理 D1 与 R2 原文，不存在返回 404，跨站拒绝 403", async () => {
+    const { deps, calls } = makeDeps();
+    const res = await handleDashboard(
+      await authedRequest(`/dashboard/api/messages/${record.id}`, {
+        method: "DELETE",
+        headers: ORIGIN,
+      }),
+      deps,
+    );
+    expect(res?.status).toBe(200);
+    expect(await res?.json()).toEqual({ deleted: 1 });
+    expect(calls.deletedIds).toEqual([record.id]);
+    expect(calls.deletedRawKeys).toEqual([record.rawKey]);
+
+    const missing = await handleDashboard(
+      await authedRequest("/dashboard/api/messages/00000000-0000-0000-0000-000000000000", {
+        method: "DELETE",
+        headers: ORIGIN,
+      }),
+      deps,
+    );
+    expect(missing?.status).toBe(404);
+
+    const crossOrigin = await handleDashboard(
+      await authedRequest(`/dashboard/api/messages/${record.id}`, {
+        method: "DELETE",
+        headers: { Origin: "https://evil.example" },
+      }),
+      deps,
+    );
+    expect(crossOrigin?.status).toBe(403);
+  });
+
+  it("批量删除校验 ID 列表并同步清理 R2 原文", async () => {
+    const { deps, calls } = makeDeps();
+    const res = await handleDashboard(
+      await authedRequest("/dashboard/api/messages/delete", {
+        method: "POST",
+        headers: { ...ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: [record.id] }),
+      }),
+      deps,
+    );
+    expect(res?.status).toBe(200);
+    expect(await res?.json()).toEqual({ deleted: 1 });
+    expect(calls.deletedRawKeys).toEqual([record.rawKey]);
+
+    const empty = await handleDashboard(
+      await authedRequest("/dashboard/api/messages/delete", {
+        method: "POST",
+        headers: { ...ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: [] }),
+      }),
+      deps,
+    );
+    expect(empty?.status).toBe(400);
+
+    const invalid = await handleDashboard(
+      await authedRequest("/dashboard/api/messages/delete", {
+        method: "POST",
+        headers: { ...ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: ["not valid!"] }),
+      }),
+      deps,
+    );
+    expect(invalid?.status).toBe(400);
   });
 });
