@@ -3,7 +3,7 @@ import type { DashboardRepository, MessagePage, Stats } from "../dashboard/repos
 import { ACTIONS, type Action, type Category, type MessageRecord } from "../domain/types";
 import { fromRow, type Row } from "./d1-store";
 
-const PATH_SQL = `CASE WHEN classifier_trace IS NOT NULL THEN json_extract(classifier_trace, '$.resolvedBy') ELSE decision_source END`;
+const PATH_SQL = `COALESCE(json_extract(classifier_trace, '$.resolvedBy'), decision_source)`;
 const ESCALATED_SQL = `json_extract(classifier_trace, '$.escalation') IS NOT NULL`;
 
 export class D1DashboardRepository implements DashboardRepository {
@@ -85,7 +85,7 @@ export class D1DashboardRepository implements DashboardRepository {
     }
     if (query.escalated !== undefined) {
       where.push(
-        query.escalated ? ESCALATED_SQL : `NOT (${ESCALATED_SQL}) OR classifier_trace IS NULL`,
+        query.escalated ? ESCALATED_SQL : `json_extract(classifier_trace, '$.escalation') IS NULL`,
       );
     }
     if (query.q) {

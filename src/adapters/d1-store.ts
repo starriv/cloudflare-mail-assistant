@@ -29,11 +29,9 @@ export interface Row {
   decision_reason: string;
   auth: string;
   classifier_trace: string | null;
+  sender_rule_id: string | null;
   raw_key: string | null;
   digested_at: string | null;
-  settings_version: number | null;
-  rules_version: number | null;
-  sender_rule_id: string | null;
 }
 
 // D1 单条语句最多绑定 100 个参数
@@ -48,9 +46,8 @@ export class D1MessageStore implements MessageStore {
         `INSERT INTO messages (
           id, received_at, message_id, from_address, from_name, to_address, subject,
           category, importance, confidence, summary, key_info,
-          action, decision_source, decision_reason, auth, classifier_trace, raw_key, digested_at,
-          settings_version, rules_version, sender_rule_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          action, decision_source, decision_reason, auth, classifier_trace, sender_rule_id, raw_key, digested_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         r.id,
@@ -70,11 +67,9 @@ export class D1MessageStore implements MessageStore {
         r.decisionReason,
         JSON.stringify(r.auth),
         r.classifierTrace ? JSON.stringify(r.classifierTrace) : null,
+        r.senderRuleId,
         r.rawKey,
         r.digestedAt,
-        r.settingsVersion,
-        r.rulesVersion,
-        r.senderRuleId,
       )
       .run();
   }
@@ -138,11 +133,9 @@ export function fromRow(row: Row): MessageRecord {
     classifierTrace: row.classifier_trace
       ? parseJson<MessageRecord["classifierTrace"]>(row.classifier_trace, null)
       : null,
+    senderRuleId: row.sender_rule_id ?? null,
     rawKey: row.raw_key,
     digestedAt: row.digested_at,
-    settingsVersion: row.settings_version ?? null,
-    rulesVersion: row.rules_version ?? null,
-    senderRuleId: row.sender_rule_id ?? null,
   };
 }
 

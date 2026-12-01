@@ -171,8 +171,6 @@ function rec(id: string, over: Partial<MessageRecord> = {}): MessageRecord {
     classifierTrace: null,
     rawKey: null,
     digestedAt: null,
-    settingsVersion: null,
-    rulesVersion: null,
     senderRuleId: null,
     ...over,
   };

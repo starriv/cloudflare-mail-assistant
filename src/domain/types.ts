@@ -39,6 +39,16 @@ export interface AttachmentMeta {
   size: number;
 }
 
+export interface ParsedAttachment extends AttachmentMeta {
+  content?: Uint8Array;
+}
+
+export interface ExtractedAttachment {
+  filename: string;
+  mimeType: string;
+  text: string;
+}
+
 export interface ParsedMail {
   messageId: string | null;
   from: MailAddress | null;
@@ -50,7 +60,7 @@ export interface ParsedMail {
   text: string;
   otp: string | null;
   headers: MailHeader[];
-  attachments: AttachmentMeta[];
+  attachments: ParsedAttachment[];
 }
 
 export interface MatchedRule {
@@ -133,7 +143,5 @@ export interface MessageRecord {
   classifierTrace: ClassifierTrace | null;
   rawKey: string | null;
   digestedAt: string | null;
-  settingsVersion: number | null;
-  rulesVersion: number | null;
   senderRuleId: string | null;
 }

@@ -3,7 +3,7 @@ import type { Logger } from "../lib/logger";
 import { parseMail } from "../mail/parse";
 import { evaluate } from "../pipeline/evaluate";
 import type { Rules } from "../policy/schema";
-import type { Classifier } from "../ports";
+import type { Classifier, DocumentExtractor } from "../ports";
 import type { TestRunResponse } from "./contract";
 import { pathOf } from "./dto";
 import type { DashboardRepository } from "./repository";
@@ -14,6 +14,7 @@ export interface TestRunDeps {
   repo: Pick<DashboardRepository, "get">;
   readRaw: (key: string) => Promise<RawArchiveEntry | null>;
   makeClassifier: (rules: Rules) => Promise<Classifier>;
+  makeExtractor?: () => Promise<DocumentExtractor>;
   config: Pick<Config, "trustedAuthservSuffix" | "timezone">;
   logger: Logger;
   now: () => Date;
@@ -45,10 +46,15 @@ export async function runTest(
   const started = deps.now().getTime();
   const mail = await parseMail(raw);
   const envelopeFrom = metaEnvelopeFrom || mail.returnPath || record.fromAddress;
+  const [classifier, extractor] = await Promise.all([
+    deps.makeClassifier(rules),
+    deps.makeExtractor ? deps.makeExtractor() : Promise.resolve(undefined),
+  ]);
   const result = await evaluate(mail, envelopeFrom, {
     config: deps.config,
     rules,
-    classifier: await deps.makeClassifier(rules),
+    classifier,
+    ...(extractor ? { extractor } : {}),
     requestId: `test-${record.id}`,
     receivedAt: new Date(record.receivedAt),
     logger: deps.logger.child({ testRun: record.id }),

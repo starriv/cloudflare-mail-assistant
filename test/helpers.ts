@@ -58,8 +58,6 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     clairicMaxBodyChars: 2500,
     aiGateway: null,
     immediateDelivery: "summary",
-    allowlist: [],
-    blocklist: [],
     spamConfidenceThreshold: 0.8,
     trustedAuthservSuffix: "cloudflare.net",
     maxBodyChars: 6000,
@@ -187,7 +185,7 @@ export function makeDeps(
   let n = 0;
   return {
     config: testConfig(),
-    policy: { rules: testRules(), rulesVersion: null, settingsVersion: null },
+    policy: { rules: testRules() },
     classifier: new FakeClassifier(classification()),
     mailer: new FakeMailer(),
     channels: [],

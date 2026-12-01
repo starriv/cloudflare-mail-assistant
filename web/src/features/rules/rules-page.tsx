@@ -14,7 +14,6 @@ import { NumberField } from "@/components/ui/number-field";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
 import { Tile } from "@/components/ui/tile";
-import { HistoryDialog } from "@/features/policy/history-dialog";
 import { PolicyHeader } from "@/features/policy/policy-header";
 import { SaveBar } from "@/features/policy/save-bar";
 import { type FieldErrors, usePolicyDraft } from "@/features/policy/use-policy-draft";
@@ -41,7 +40,6 @@ export function RulesPage() {
   const settings = useSettings();
   const draft = usePolicyDraft("rules", query.data);
   const [tab, setTab] = useState<RulesTab>("senders");
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [testOpen, setTestOpen] = useState(false);
 
   const draftValid = useMemo(
@@ -84,10 +82,9 @@ export function RulesPage() {
     <div className="flex flex-col gap-4">
       <PolicyHeader
         kind="rules"
-        version={query.data.version}
+        meta={query.data.meta}
         invalid={query.data.invalid}
         loadedFrom={draft.loadedFrom}
-        onHistory={() => setHistoryOpen(true)}
         onDefaults={() => draft.load(query.data.defaults, t("policy.defaultLabel"))}
         leading={
           <SegmentedControl
@@ -269,24 +266,14 @@ export function RulesPage() {
         dirty={draft.dirty}
         saving={draft.saving}
         feedback={draft.feedback}
-        onSave={(note) =>
-          draft.submit(note, (errs) => {
+        onSave={() =>
+          draft.submit((errs) => {
             const target = tabForError(errs);
             if (target) setTab(target);
           })
         }
         onDiscard={draft.reset}
-        onReloadLatest={() => {
-          draft.clearFeedback();
-          query.refetch();
-        }}
-      />
-      <HistoryDialog
-        kind="rules"
-        open={historyOpen}
-        currentVersion={query.data.version?.version ?? null}
-        onClose={() => setHistoryOpen(false)}
-        onLoad={draft.load}
+        onReloadLatest={draft.reloadLatest}
       />
       <TestRunDialog
         open={testOpen}

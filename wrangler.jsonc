@@ -55,9 +55,6 @@
     "AI_GATEWAY_COLLECT_LOG": "false",
     // summary：只发摘要邮件并附原文 .eml；forward：只转发原文；both：两者都发
     "IMMEDIATE_DELIVERY": "summary",
-    // 逗号分隔。完整地址或 @domain.com（含子域名）。白名单需要 DMARC 通过才生效
-    "ALLOWLIST": "",
-    "BLOCKLIST": "",
     // AI 判为垃圾的置信度达到该值才隔离，否则放进日报
     "SPAM_CONFIDENCE_THRESHOLD": "0.8",
     // 只信任该 authserv-id 后缀写入的 SPF/DKIM/DMARC 结果

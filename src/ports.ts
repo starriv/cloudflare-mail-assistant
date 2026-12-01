@@ -1,5 +1,11 @@
 import type { ClassifyInput } from "./classify/input";
-import type { Classification, MailAddress, MessageRecord } from "./domain/types";
+import type {
+  Classification,
+  ExtractedAttachment,
+  MailAddress,
+  MessageRecord,
+  ParsedAttachment,
+} from "./domain/types";
 
 export interface InboundEmail {
   readonly envelopeFrom: string;
@@ -33,6 +39,13 @@ export interface Mailer {
 export interface Classifier {
   readonly name: string;
   classify(input: ClassifyInput): Promise<Classification>;
+}
+
+export interface DocumentExtractor {
+  extract(
+    attachments: readonly ParsedAttachment[],
+    requestId?: string,
+  ): Promise<ExtractedAttachment[]>;
 }
 
 export interface MessageStore {

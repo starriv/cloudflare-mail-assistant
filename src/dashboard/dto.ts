@@ -26,8 +26,6 @@ export interface DetailDto extends ListItemDto {
   auth: MessageRecord["auth"];
   trace: MessageRecord["classifierTrace"];
   digestedAt: string | null;
-  settingsVersion: number | null;
-  rulesVersion: number | null;
   senderRuleId: string | null;
 }
 
@@ -65,8 +63,6 @@ export function toDetailDto(r: MessageRecord): DetailDto {
     auth: r.auth,
     trace: r.classifierTrace,
     digestedAt: r.digestedAt,
-    settingsVersion: r.settingsVersion,
-    rulesVersion: r.rulesVersion,
     senderRuleId: r.senderRuleId,
   };
 }

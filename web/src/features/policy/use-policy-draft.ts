@@ -1,14 +1,15 @@
 import type {
   ConflictBody,
   FieldIssue,
+  PolicyMeta,
   ValidationBody,
-  VersionMeta,
 } from "@server/dashboard/contract";
 import { POLICY_SCHEMAS, type PolicyData, type PolicyKind } from "@server/policy/schema";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "@/api/client";
-import { useSavePolicy } from "@/api/queries";
+import { keys, useSavePolicy } from "@/api/queries";
 import { useToast } from "@/components/ui/toast";
 import { type Locale, localizeValidationMessage, resolveLocale } from "@/i18n";
 import { setNavigationGuard } from "@/lib/url-state";
@@ -18,7 +19,6 @@ export type FieldErrors = Record<string, string>;
 export interface SaveFeedback {
   kind: "saved" | "conflict" | "invalid" | "error";
   message: string;
-  latest?: VersionMeta | null;
 }
 
 function toErrors(issues: FieldIssue[], locale: Locale): FieldErrors {
@@ -31,7 +31,7 @@ function toErrors(issues: FieldIssue[], locale: Locale): FieldErrors {
 
 export function usePolicyDraft<K extends PolicyKind>(
   kind: K,
-  server: { data: PolicyData[K]; version: VersionMeta | null } | undefined,
+  server: { data: PolicyData[K]; meta: PolicyMeta | null } | undefined,
 ) {
   const { t, i18n } = useTranslation();
   const locale = resolveLocale(i18n.language);
@@ -40,10 +40,11 @@ export function usePolicyDraft<K extends PolicyKind>(
   const [feedback, setFeedback] = useState<SaveFeedback | null>(null);
   const [loadedFrom, setLoadedFrom] = useState<string | null>(null);
   const save = useSavePolicy(kind);
+  const client = useQueryClient();
   const toast = useToast();
 
-  const serverKey = server ? `${server.version?.version ?? 0}` : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only on server version bump
+  const serverKey = server ? (server.meta?.updatedAt ?? "default") : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when saved server snapshot changes
   useEffect(() => {
     if (server) {
       setDraft(structuredClone(server.data));
@@ -104,6 +105,11 @@ export function usePolicyDraft<K extends PolicyKind>(
     setLoadedFrom(null);
   }, [server]);
 
+  const reloadLatest = useCallback(() => {
+    setFeedback(null);
+    void client.invalidateQueries({ queryKey: keys.policy(kind) });
+  }, [client, kind]);
+
   const load = useCallback((data: PolicyData[K], label: string) => {
     setDraft(structuredClone(data));
     setErrors({});
@@ -112,7 +118,7 @@ export function usePolicyDraft<K extends PolicyKind>(
   }, []);
 
   const submit = useCallback(
-    async (note: string, onValidationFail?: (errs: FieldErrors) => void): Promise<boolean> => {
+    async (onValidationFail?: (errs: FieldErrors) => void): Promise<boolean> => {
       if (!draft || !server) return false;
       const found = validate(draft);
       setErrors(found);
@@ -126,24 +132,21 @@ export function usePolicyDraft<K extends PolicyKind>(
         return false;
       }
       try {
-        const res = await save.mutateAsync({
-          baseVersion: server.version?.version ?? 0,
-          data: draft,
-          note: note || (loadedFrom ? t("policy.loadedSaveNote", { label: loadedFrom }) : ""),
-        });
+        await save.mutateAsync({ data: draft, baseUpdatedAt: server.meta?.updatedAt ?? null });
         setFeedback(null);
         toast({
-          title: t("policy.savedToast", { version: res.version.version }),
+          title: t("policy.savedToast"),
           status: "normal",
         });
         return true;
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
-          const body = err.body as ConflictBody | null;
+          const latest = (err.body as ConflictBody | null)?.latest;
           setFeedback({
             kind: "conflict",
-            message: t("policy.conflictError"),
-            latest: body?.latest ?? null,
+            message: latest
+              ? t("policy.conflictBy", { by: latest.updatedBy })
+              : t("policy.conflictError"),
           });
         } else if (err instanceof ApiError && err.status === 422) {
           const body = err.body as ValidationBody | null;
@@ -163,7 +166,7 @@ export function usePolicyDraft<K extends PolicyKind>(
         return false;
       }
     },
-    [draft, server, validate, save, loadedFrom, toast, t, locale],
+    [draft, server, validate, save, toast, t, locale],
   );
 
   return {
@@ -172,6 +175,7 @@ export function usePolicyDraft<K extends PolicyKind>(
     errors,
     dirty,
     reset,
+    reloadLatest,
     load,
     loadedFrom,
     submit,

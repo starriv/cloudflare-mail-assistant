@@ -6,21 +6,6 @@ import {
   type ImmediateDelivery,
 } from "./policy/schema";
 
-const LIST_ENTRY_PATTERN = /^(?:@[a-z0-9-]+(?:\.[a-z0-9-]+)+|[^@\s]+@[^@\s]+\.[^@\s]+)$/;
-
-const csvList = z
-  .string()
-  .default("")
-  .transform((s) =>
-    s
-      .split(",")
-      .map((x) => x.trim().toLowerCase())
-      .filter(Boolean),
-  )
-  .refine((items) => items.every((x) => LIST_ENTRY_PATTERN.test(x)), {
-    message: "每项必须是完整邮箱（a@b.com）或域名（@b.com）",
-  });
-
 const EnvSchema = z.object({
   DESTINATION_ADDRESS: z.email(),
   SENDER_ADDRESS: z.email(),
@@ -37,8 +22,6 @@ const EnvSchema = z.object({
     .default(""),
   AI_GATEWAY_COLLECT_LOG: z.enum(["true", "false"]).default("false"),
   IMMEDIATE_DELIVERY: z.enum(DELIVERY_MODES).default("summary"),
-  ALLOWLIST: csvList,
-  BLOCKLIST: csvList,
   SPAM_CONFIDENCE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.8),
   TRUSTED_AUTHSERV_SUFFIX: z.string().trim().toLowerCase().default("cloudflare.net"),
   MAX_BODY_CHARS: z.coerce.number().int().min(500).max(50_000).default(6000),
@@ -58,8 +41,6 @@ export interface Config {
   clairicMaxBodyChars: number;
   aiGateway: AiGatewayConfig | null;
   immediateDelivery: ImmediateDelivery;
-  allowlist: string[];
-  blocklist: string[];
   spamConfidenceThreshold: number;
   trustedAuthservSuffix: string;
   maxBodyChars: number;
@@ -106,8 +87,6 @@ export function loadConfig(env: Record<string, unknown>): Config {
       ? { id: e.AI_GATEWAY_ID, collectLog: e.AI_GATEWAY_COLLECT_LOG === "true" }
       : null,
     immediateDelivery: e.IMMEDIATE_DELIVERY,
-    allowlist: e.ALLOWLIST,
-    blocklist: e.BLOCKLIST,
     spamConfidenceThreshold: e.SPAM_CONFIDENCE_THRESHOLD,
     trustedAuthservSuffix: e.TRUSTED_AUTHSERV_SUFFIX,
     maxBodyChars: e.MAX_BODY_CHARS,

@@ -26,8 +26,6 @@ function rec(id: string, overrides: Partial<MessageRecord> = {}): MessageRecord 
     classifierTrace: null,
     rawKey: null,
     digestedAt: null,
-    settingsVersion: null,
-    rulesVersion: null,
     senderRuleId: null,
     ...overrides,
   };

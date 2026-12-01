@@ -27,7 +27,6 @@ export const keys = {
   messages: (filters: Filters) => ["messages", filters] as const,
   message: (id: string) => ["message", id] as const,
   policy: (kind: PolicyKind) => ["policy", kind] as const,
-  versions: (kind: PolicyKind) => ["policy", kind, "versions"] as const,
 };
 
 export function useMe() {
@@ -82,14 +81,6 @@ export function useRules() {
     queryFn: ({ signal }) => api.rules(signal),
     refetchOnWindowFocus: false,
     staleTime: Number.POSITIVE_INFINITY,
-  });
-}
-
-export function useVersions(kind: PolicyKind, enabled: boolean) {
-  return useQuery({
-    queryKey: keys.versions(kind),
-    queryFn: ({ signal }) => api.versions(kind, signal),
-    enabled,
   });
 }
 

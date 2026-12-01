@@ -7,10 +7,10 @@ const base = {
 };
 
 describe("loadConfig", () => {
-  it("解析默认值和名单", () => {
-    const c = loadConfig({ ...base, ALLOWLIST: " Boss@Corp.com , @bank.com ,," });
+  it("解析默认值并规范化邮箱大小写", () => {
+    const c = loadConfig(base);
     expect(c.destination).toBe("me@example.com");
-    expect(c.allowlist).toEqual(["boss@corp.com", "@bank.com"]);
+    expect(c.sender).toEqual({ address: "assistant@mydomain.com", name: "邮件助手" });
     expect(c.immediateDelivery).toBe("summary");
     expect(c.spamConfidenceThreshold).toBe(0.8);
   });
@@ -19,7 +19,6 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, DESTINATION_ADDRESS: "nope" })).toThrow(ConfigError);
     expect(() => loadConfig({ ...base, IMMEDIATE_DELIVERY: "sometimes" })).toThrow(ConfigError);
     expect(() => loadConfig({ ...base, TIMEZONE: "Mars/Base" })).toThrow(/TIMEZONE/);
-    expect(() => loadConfig({ ...base, ALLOWLIST: "github.com" })).toThrow(ConfigError);
   });
 
   it("AI Gateway 默认关闭，配置后默认不记录内容", () => {

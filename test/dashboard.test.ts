@@ -40,8 +40,6 @@ const record: MessageRecord = {
   classifierTrace: { resolvedBy: "clairic+llm", escalation: "复核", steps: [] },
   rawKey: "2026/11/30/x.eml",
   digestedAt: null,
-  settingsVersion: 3,
-  rulesVersion: 4,
   senderRuleId: null,
 };
 

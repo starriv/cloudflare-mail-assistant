@@ -1,6 +1,6 @@
 import type { Logger } from "../lib/logger";
 import type { EnvDefaults } from "../policy/defaults";
-import { defaultsFor, normalize, resolve } from "../policy/policy";
+import { defaultsFor, resolve } from "../policy/policy";
 import { issuesOf, POLICY_SCHEMAS, type PolicyKind, RulesSchema } from "../policy/schema";
 import type { PolicyStore } from "../policy/store";
 import type { AccessIdentity } from "./access";
@@ -12,8 +12,6 @@ import type {
   SettingsResponse,
   TestRunResponse,
   ValidationBody,
-  VersionResponse,
-  VersionsResponse,
 } from "./contract";
 import { BadRequest, json, readJson } from "./http";
 import type { DashboardRepository } from "./repository";
@@ -29,8 +27,6 @@ export interface PolicyApiDeps {
   now: () => Date;
 }
 
-const HISTORY_LIMIT = 50;
-
 export async function handlePolicyApi(
   method: string,
   route: string,
@@ -38,22 +34,15 @@ export async function handlePolicyApi(
   deps: PolicyApiDeps,
   identity: AccessIdentity,
 ): Promise<Response | null> {
-  const m = /^\/(settings|rules)(?:\/(versions|test)(?:\/(\d{1,9}))?)?$/.exec(route);
+  const m = /^\/(settings|rules)(?:\/(test))?$/.exec(route);
   if (!m) return null;
   const kind = m[1] as PolicyKind;
   const sub = m[2];
-  const versionParam = m[3];
 
   try {
     if (!sub && method === "GET") return json(await current(kind, deps));
     if (!sub && method === "PUT") return await save(kind, request, deps, identity);
-    if (sub === "versions" && !versionParam && method === "GET") {
-      return json<VersionsResponse>({ items: await deps.store.list(kind, HISTORY_LIMIT) });
-    }
-    if (sub === "versions" && versionParam && method === "GET") {
-      return await version(kind, Number(versionParam), deps);
-    }
-    if (kind === "rules" && sub === "test" && !versionParam && method === "POST") {
+    if (kind === "rules" && sub === "test" && method === "POST") {
       return await testRun(request, deps);
     }
   } catch (err) {
@@ -68,7 +57,7 @@ async function current(kind: PolicyKind, deps: PolicyApiDeps) {
   const base = {
     kind,
     data: r.data,
-    version: r.meta,
+    meta: r.meta,
     invalid: r.invalid,
     defaults: defaultsFor(kind, deps.env),
   };
@@ -85,12 +74,10 @@ async function save(
   identity: AccessIdentity,
 ): Promise<Response> {
   const body = (await readJson(request)) as Record<string, unknown> | null;
-  const baseVersion = body?.baseVersion;
-  if (typeof baseVersion !== "number" || !Number.isInteger(baseVersion) || baseVersion < 0) {
-    throw new BadRequest("缺少 baseVersion");
+  const base = body?.baseUpdatedAt;
+  if (base !== null && typeof base !== "string") {
+    throw new BadRequest("缺少 baseUpdatedAt");
   }
-  const note = typeof body?.note === "string" ? body.note.trim().slice(0, 100) : "";
-
   const parsed = POLICY_SCHEMAS[kind].safeParse(body?.data);
   if (!parsed.success) {
     return json<ValidationBody>(
@@ -99,46 +86,22 @@ async function save(
     );
   }
 
-  const result = await deps.store.append(kind, parsed.data, {
-    createdBy: identity.email,
-    createdAt: deps.now().toISOString(),
-    note,
-    baseVersion,
-  });
-  if (result === "conflict") {
-    const latest = await deps.store.latest(kind);
+  const meta = {
+    updatedBy: identity.email,
+    updatedAt: deps.now().toISOString(),
+  };
+  if (!(await deps.store.put(kind, parsed.data, meta, base))) {
+    const latest = await deps.store.get(kind);
     return json<ConflictBody>(
       {
-        error: "保存失败：在你编辑期间有人保存了新版本",
-        latest: latest
-          ? {
-              version: latest.version,
-              createdBy: latest.createdBy,
-              createdAt: latest.createdAt,
-              note: latest.note,
-            }
-          : null,
+        error: "保存失败：在你编辑期间有人保存了新配置",
+        latest: latest ? { updatedBy: latest.updatedBy, updatedAt: latest.updatedAt } : null,
       },
       409,
     );
   }
-  deps.logger.info("policy_saved", { kind, version: result, by: identity.email });
-  const saved = await deps.store.get(kind, result);
-  return json<SaveResponse>({
-    version: saved
-      ? { version: saved.version, createdBy: saved.createdBy, createdAt: saved.createdAt, note }
-      : { version: result, createdBy: identity.email, createdAt: deps.now().toISOString(), note },
-  });
-}
-
-async function version(kind: PolicyKind, v: number, deps: PolicyApiDeps): Promise<Response> {
-  const stored = await deps.store.get(kind, v);
-  if (!stored) return json({ error: "版本不存在" }, 404);
-  const { data, ...meta } = stored;
-  return json<VersionResponse<typeof kind>>({
-    version: meta,
-    data: normalize(kind, data, defaultsFor(kind, deps.env)),
-  });
+  deps.logger.info("policy_saved", { kind, by: identity.email });
+  return json<SaveResponse>({ meta });
 }
 
 async function testRun(request: Request, deps: PolicyApiDeps): Promise<Response> {

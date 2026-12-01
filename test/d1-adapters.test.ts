@@ -8,13 +8,7 @@ import type { MessageRecord } from "../src/domain/types";
 
 function createSqliteD1(): D1Database {
   const sqlite = new DatabaseSync(":memory:");
-  for (const file of [
-    "migrations/0001_init.sql",
-    "migrations/0002_classifier_trace.sql",
-    "migrations/0003_policy_versions.sql",
-  ]) {
-    sqlite.exec(readFileSync(file, "utf8"));
-  }
+  sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
     const stmt: Partial<D1PreparedStatement> = {
@@ -71,11 +65,9 @@ function makeRecord(id: string, over: Partial<MessageRecord> = {}): MessageRecor
     decisionReason: "分类设为收进日报",
     auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: "mx.cloudflare.net" },
     classifierTrace: null,
+    senderRuleId: null,
     rawKey: `2026/11/30/${id}.eml`,
     digestedAt: null,
-    settingsVersion: 1,
-    rulesVersion: 1,
-    senderRuleId: null,
     ...over,
   };
 }
@@ -144,40 +136,57 @@ describe("D1 adapters (real SQLite)", () => {
     expect(page1.nextCursor).toBeTruthy();
   });
 
-  it("D1PolicyStore 条件插入实现原子乐观并发控制", async () => {
+  it("D1PolicyStore 按 kind 单行覆盖保存并独立读写", async () => {
     const db = createSqliteD1();
     const store = new D1PolicyStore(db);
 
-    const v1 = await store.append(
-      "settings",
-      { a: 1 },
-      {
-        createdBy: "u@example.com",
-        createdAt: "2026-11-30T00:00:00Z",
-        note: "init",
-        baseVersion: 0,
-      },
-    );
-    expect(v1).toBe(1);
+    expect(await store.get("settings")).toBeNull();
 
-    const conflict = await store.append(
-      "settings",
-      { a: 2 },
-      {
-        createdBy: "u@example.com",
-        createdAt: "2026-11-30T00:01:00Z",
-        note: "stale",
-        baseVersion: 0,
-      },
-    );
-    expect(conflict).toBe("conflict");
+    expect(
+      await store.put(
+        "settings",
+        { a: 1 },
+        { updatedBy: "u@example.com", updatedAt: "2026-11-30T00:00:00Z" },
+        null,
+      ),
+    ).toBe(true);
+    expect(await store.get("settings")).toEqual({
+      data: { a: 1 },
+      updatedBy: "u@example.com",
+      updatedAt: "2026-11-30T00:00:00Z",
+    });
 
-    const v2 = await store.append(
-      "settings",
-      { a: 3 },
-      { createdBy: "u@example.com", createdAt: "2026-11-30T00:02:00Z", note: "ok", baseVersion: 1 },
-    );
-    expect(v2).toBe(2);
-    expect((await store.latest("settings"))?.data).toEqual({ a: 3 });
+    // 基于过期快照（或以为尚无记录）的写入被拒绝
+    expect(
+      await store.put(
+        "settings",
+        { a: 9 },
+        { updatedBy: "x", updatedAt: "2026-11-30T00:01:00Z" },
+        null,
+      ),
+    ).toBe(false);
+    expect(
+      await store.put(
+        "settings",
+        { a: 9 },
+        { updatedBy: "x", updatedAt: "2026-11-30T00:01:00Z" },
+        "2026-01-01T00:00:00Z",
+      ),
+    ).toBe(false);
+
+    expect(
+      await store.put(
+        "settings",
+        { a: 2 },
+        { updatedBy: "u2@example.com", updatedAt: "2026-11-30T00:05:00Z" },
+        "2026-11-30T00:00:00Z",
+      ),
+    ).toBe(true);
+    expect(await store.get("settings")).toEqual({
+      data: { a: 2 },
+      updatedBy: "u2@example.com",
+      updatedAt: "2026-11-30T00:05:00Z",
+    });
+    expect(await store.get("rules")).toBeNull();
   });
 });

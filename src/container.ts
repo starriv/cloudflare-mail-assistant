@@ -1,3 +1,4 @@
+import { WorkersAiDocumentExtractor } from "./adapters/ai-markdown";
 import { SendEmailMailer } from "./adapters/cloudflare-email";
 import { D1DashboardRepository } from "./adapters/d1-dashboard";
 import { D1PolicyStore } from "./adapters/d1-policy-store";
@@ -18,9 +19,13 @@ import type { EmailDeps } from "./pipeline/handle-email";
 import type { DigestDeps } from "./pipeline/run-digest";
 import { applySettings, loadPolicy, resolve } from "./policy/policy";
 import type { Rules } from "./policy/schema";
-import type { Classifier } from "./ports";
+import type { Classifier, DocumentExtractor } from "./ports";
 
 const envConfig = (env: Env): Config => loadConfig(env as unknown as Record<string, unknown>);
+
+function extractorFor(env: Env, config: Config, logger: Logger): DocumentExtractor {
+  return new WorkersAiDocumentExtractor(env.AI, { gateway: config.aiGateway, logger });
+}
 
 function classifierFor(env: Env, config: Config, rules: Rules): Classifier {
   return createClassifier(env.AI as unknown as AiRunner, {
@@ -43,6 +48,7 @@ export async function createEmailDeps(env: Env, logger: Logger): Promise<EmailDe
     config,
     policy,
     classifier: classifierFor(env, config, policy.rules),
+    extractor: extractorFor(env, config, logger),
     mailer: new SendEmailMailer(env.MAILER),
     channels: createChannels(config, policy.settings),
     store: new D1MessageStore(env.DB),
@@ -143,6 +149,10 @@ function policyDeps(
       makeClassifier: async (rules) => {
         const settings = await resolve(store, "settings", base, logger);
         return classifierFor(env, applySettings(base, settings.data), rules);
+      },
+      makeExtractor: async () => {
+        const settings = await resolve(store, "settings", base, logger);
+        return extractorFor(env, applySettings(base, settings.data), logger);
       },
       config: base,
       logger,

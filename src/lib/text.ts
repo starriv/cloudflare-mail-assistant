@@ -1,4 +1,5 @@
 export function truncate(s: string, max: number): string {
+  if (max <= 0) return "";
   const chars = Array.from(s);
   if (chars.length <= max) return s;
   return `${chars.slice(0, max - 1).join("")}…`;
@@ -68,6 +69,14 @@ export function normalizeBody(text: string): string {
     : lines.map((line) => line.replace(/^>+\s?/, ""));
   return chosen
     .join("\n")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function normalizeMarkdown(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

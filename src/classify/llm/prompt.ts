@@ -1,6 +1,5 @@
 import { CATEGORIES } from "../../domain/types";
-import { normalizeBody, truncate } from "../../lib/text";
-import { type ClassifyInput, describeAttachments } from "../input";
+import { type ClassifyInput, composeMailContent, describeAttachments } from "../input";
 import { type AiInstructions, DEFAULT_INSTRUCTIONS, plainText } from "../instructions";
 
 export interface ChatMessage {
@@ -52,7 +51,7 @@ const neutralizeEmailTag = (s: string): string => s.replace(/<\/?\s*email\s*>/gi
 
 export function buildUserMessage(input: ClassifyInput, maxBodyChars: number): string {
   const s = input.signals;
-  const body = truncate(normalizeBody(input.body), maxBodyChars);
+  const content = composeMailContent(input, maxBodyChars);
   const attachments = describeAttachments(input);
   const inner = [
     `发件人: ${input.fromName ? `${input.fromName} ` : ""}<${input.fromAddress}>`,
@@ -60,7 +59,7 @@ export function buildUserMessage(input: ClassifyInput, maxBodyChars: number): st
     `日期: ${input.date ?? "未知"}`,
     `附件: ${attachments}`,
     "",
-    body || "(正文为空)",
+    content,
   ]
     .map(neutralizeEmailTag)
     .join("\n");

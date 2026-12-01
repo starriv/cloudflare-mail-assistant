@@ -1,6 +1,6 @@
 import type { Config } from "../config";
 import type { Category } from "../domain/types";
-import type { CategoryPolicy, Rules, SenderRule, Settings } from "./schema";
+import type { CategoryPolicy, Rules, Settings } from "./schema";
 
 export const DEFAULT_CATEGORY_DESCRIPTIONS: Record<Category, string> = {
   verification: "验证码、登录确认、一次性链接",
@@ -37,8 +37,6 @@ export type EnvDefaults = Pick<
   | "aiGateway"
   | "immediateDelivery"
   | "retentionDays"
-  | "allowlist"
-  | "blocklist"
   | "spamConfidenceThreshold"
   | "escalationConfidence"
 >;
@@ -63,10 +61,7 @@ export function defaultSettings(env: EnvDefaults): Settings {
 
 export function defaultRules(env: EnvDefaults): Rules {
   return {
-    senderRules: [
-      ...env.allowlist.map((entry, i) => listEntryRule(entry, "trust", `allow${i}`)),
-      ...env.blocklist.map((entry, i) => listEntryRule(entry, "quarantine", `block${i}`)),
-    ],
+    senderRules: [],
     categories: Object.fromEntries(
       (Object.keys(DEFAULT_CATEGORY_POLICY) as Category[]).map((c) => [
         c,
@@ -79,17 +74,5 @@ export function defaultRules(env: EnvDefaults): Rules {
     reviewHighImportance: true,
     forwardHighImportance: true,
     forwardVerification: true,
-  };
-}
-
-function listEntryRule(entry: string, action: SenderRule["action"], seed: string): SenderRule {
-  const isDomain = entry.startsWith("@");
-  return {
-    id: `env${seed}`.padEnd(6, "0"),
-    enabled: true,
-    match: isDomain ? "domain" : "address",
-    value: isDomain ? entry.slice(1) : entry,
-    action,
-    note: "来自 wrangler.jsonc",
   };
 }

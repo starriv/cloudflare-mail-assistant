@@ -1,6 +1,5 @@
 import { Desktop, Moon, Sun } from "@phosphor-icons/react";
 import type { Settings } from "@server/policy/schema";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/api/queries";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
@@ -13,7 +12,6 @@ import { NumberField } from "@/components/ui/number-field";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { Separator } from "@/components/ui/separator";
 import { Tile } from "@/components/ui/tile";
-import { HistoryDialog } from "@/features/policy/history-dialog";
 import { PolicyHeader } from "@/features/policy/policy-header";
 import { SaveBar } from "@/features/policy/save-bar";
 import { usePolicyDraft } from "@/features/policy/use-policy-draft";
@@ -28,7 +26,6 @@ export function SettingsPage() {
   const locale = resolveLocale(i18n.language);
   const query = useSettings();
   const draft = usePolicyDraft("settings", query.data);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const theme = useTheme();
 
   const localeOptions: SegmentedOption<Locale>[] = SUPPORTED_LOCALES.map((loc) => ({
@@ -95,10 +92,9 @@ export function SettingsPage() {
     <div className="flex flex-col gap-4">
       <PolicyHeader
         kind="settings"
-        version={query.data.version}
+        meta={query.data.meta}
         invalid={query.data.invalid}
         loadedFrom={draft.loadedFrom}
-        onHistory={() => setHistoryOpen(true)}
         onDefaults={() => draft.load(query.data.defaults, t("policy.defaultLabel"))}
       />
 
@@ -400,19 +396,9 @@ export function SettingsPage() {
         dirty={draft.dirty}
         saving={draft.saving}
         feedback={draft.feedback}
-        onSave={draft.submit}
+        onSave={() => draft.submit()}
         onDiscard={draft.reset}
-        onReloadLatest={() => {
-          draft.clearFeedback();
-          query.refetch();
-        }}
-      />
-      <HistoryDialog
-        kind="settings"
-        open={historyOpen}
-        currentVersion={query.data.version?.version ?? null}
-        onClose={() => setHistoryOpen(false)}
-        onLoad={draft.load}
+        onReloadLatest={draft.reloadLatest}
       />
     </div>
   );

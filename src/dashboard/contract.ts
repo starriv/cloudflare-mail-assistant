@@ -1,12 +1,12 @@
 import type { Action, Category, ClassifierTrace, Importance, MatchedRule } from "../domain/types";
 import type { FieldIssue, PolicyData, PolicyKind } from "../policy/schema";
-import type { VersionMeta } from "../policy/store";
+import type { PolicyMeta } from "../policy/store";
 import type { ListItemDto } from "./dto";
 import type { RangeKey } from "./query";
 import type { Stats } from "./repository";
 
 export type { FieldIssue, PolicyKind } from "../policy/schema";
-export type { VersionMeta } from "../policy/store";
+export type { PolicyMeta } from "../policy/store";
 export type { DetailDto, ListItemDto } from "./dto";
 export type { RangeKey } from "./query";
 export type { DayCount, Stats } from "./repository";
@@ -42,7 +42,7 @@ export interface ReadonlySettings {
 export interface PolicyResponse<K extends PolicyKind> {
   kind: K;
   data: PolicyData[K];
-  version: VersionMeta | null;
+  meta: PolicyMeta | null;
   invalid: boolean;
   defaults: PolicyData[K];
 }
@@ -55,27 +55,18 @@ export interface RulesResponse extends PolicyResponse<"rules"> {
   hits: Record<string, number>;
 }
 
-export interface VersionsResponse {
-  items: VersionMeta[];
-}
-
-export interface VersionResponse<K extends PolicyKind> {
-  version: VersionMeta;
-  data: PolicyData[K] | null;
-}
-
 export interface SaveRequest {
-  baseVersion: number;
   data: unknown;
-  note?: string;
+  /** 编辑开始时服务端的 updatedAt；从未保存过时为 null */
+  baseUpdatedAt: string | null;
 }
 
 export interface SaveResponse {
-  version: VersionMeta;
+  meta: PolicyMeta;
 }
 
 export interface ConflictBody extends ApiErrorBody {
-  latest: VersionMeta | null;
+  latest: PolicyMeta | null;
 }
 
 export interface ValidationBody extends ApiErrorBody {

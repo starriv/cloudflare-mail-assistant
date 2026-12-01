@@ -11,7 +11,6 @@ import type {
   SettingsResponse,
   TestRunResponse,
   ValidationBody,
-  VersionsResponse,
 } from "../src/dashboard/contract";
 import type { PolicyApiDeps } from "../src/dashboard/policy-api";
 import type { DashboardRepository } from "../src/dashboard/repository";
@@ -20,11 +19,10 @@ import { silentLogger } from "../src/lib/logger";
 import { parseMail } from "../src/mail/parse";
 import { aiDecision, ruleDecision } from "../src/pipeline/decide";
 import { evaluate } from "../src/pipeline/evaluate";
-import { defaultRules } from "../src/policy/defaults";
 import { describeRule, firstMatch } from "../src/policy/match";
 import { applySettings, loadPolicy } from "../src/policy/policy";
 import { type PolicyKind, RulesSchema, SettingsSchema } from "../src/policy/schema";
-import type { PolicyStore, StoredVersion, VersionMeta } from "../src/policy/store";
+import type { PolicyMeta, PolicyStore, StoredPolicy } from "../src/policy/store";
 import {
   classification,
   eml,
@@ -36,34 +34,24 @@ import {
 } from "./helpers";
 
 class MemoryPolicyStore implements PolicyStore {
-  rows: (StoredVersion & { kind: PolicyKind })[] = [];
+  rows = new Map<PolicyKind, StoredPolicy>();
   fail = false;
-  private next = 1;
 
-  async latest(kind: PolicyKind) {
+  async get(kind: PolicyKind): Promise<StoredPolicy | null> {
     if (this.fail) throw new Error("d1 down");
-    return this.rows.filter((r) => r.kind === kind).at(-1) ?? null;
+    return this.rows.get(kind) ?? null;
   }
-  async get(kind: PolicyKind, version: number) {
-    return this.rows.find((r) => r.kind === kind && r.version === version) ?? null;
-  }
-  async list(kind: PolicyKind, limit: number): Promise<VersionMeta[]> {
-    return this.rows
-      .filter((r) => r.kind === kind)
-      .reverse()
-      .slice(0, limit)
-      .map(({ version, createdBy, createdAt, note }) => ({ version, createdBy, createdAt, note }));
-  }
-  async append(
+
+  async put(
     kind: PolicyKind,
     data: unknown,
-    meta: { createdBy: string; createdAt: string; note: string; baseVersion: number },
-  ) {
-    const latest = this.rows.filter((r) => r.kind === kind).at(-1)?.version ?? 0;
-    if (latest !== meta.baseVersion) return "conflict" as const;
-    const version = this.next++;
-    this.rows.push({ kind, version, data, ...meta });
-    return version;
+    meta: PolicyMeta,
+    expectedUpdatedAt: string | null,
+  ): Promise<boolean> {
+    if (this.fail) throw new Error("d1 down");
+    if ((this.rows.get(kind)?.updatedAt ?? null) !== expectedUpdatedAt) return false;
+    this.rows.set(kind, { data, ...meta });
+    return true;
   }
 }
 
@@ -90,18 +78,6 @@ describe("规则 schema", () => {
     expect(bad("@github.com", "domain")).toBe(false);
     expect(bad("boss@corp.com", "address")).toBe(true);
     expect(bad("corp.com", "address")).toBe(false);
-  });
-
-  it("旧的 ALLOWLIST / BLOCKLIST 变成初始规则", () => {
-    const r = defaultRules(
-      testConfig({ allowlist: ["boss@corp.com", "@bank.com"], blocklist: ["@spam.io"] }),
-    );
-    expect(r.senderRules.map((x) => [x.match, x.value, x.action])).toEqual([
-      ["address", "boss@corp.com", "trust"],
-      ["domain", "bank.com", "trust"],
-      ["domain", "spam.io", "quarantine"],
-    ]);
-    expect(RulesSchema.safeParse(r).success).toBe(true);
   });
 });
 
@@ -255,28 +231,37 @@ describe("AI 指令", () => {
 describe("loadPolicy", () => {
   it("没有保存过时用默认值", async () => {
     const p = await loadPolicy(new MemoryPolicyStore(), testConfig(), silentLogger);
-    expect(p.rulesVersion).toBeNull();
+    expect(p.rules.senderRules).toEqual([]);
     expect(p.rules.categories.spam.action).toBe("quarantine");
   });
 
-  it("读最新版本，缺少的新字段与新增分类都用默认值补齐，不丢弃用户规则", async () => {
+  it("读取已保存的有效配置", async () => {
     const store = new MemoryPolicyStore();
-    const full = testRules({ guidance: "旧版本" });
-    const { phishing: _missingCat, ...olderCats } = full.categories;
-    const { forwardVerification: _drop, ...older } = { ...full, categories: olderCats };
-    await store.append("rules", older, meta(0));
+    await store.put("rules", testRules({ guidance: "自定义提示" }), meta(), null);
     const p = await loadPolicy(store, testConfig(), silentLogger);
-    expect(p.rulesVersion).toBe(1);
-    expect(p.rules.guidance).toBe("旧版本");
-    expect(p.rules.forwardVerification).toBe(true);
-    expect(p.rules.categories.phishing.action).toBe("quarantine");
+    expect(p.rules.guidance).toBe("自定义提示");
+  });
+
+  it("旧版配置缺少新字段或分类项时用默认值补齐，不丢弃已有规则", async () => {
+    const store = new MemoryPolicyStore();
+    const { retentionDays: _dropped, ...partialSettings } = applySettingsDefaults();
+    await store.put("settings", { ...partialSettings, senderName: "自定义助手" }, meta(), null);
+
+    const fullRules = testRules({ guidance: "保留这条提示" });
+    const { newsletter: _missingCat, ...partialCategories } = fullRules.categories;
+    await store.put("rules", { ...fullRules, categories: partialCategories }, meta(), null);
+
+    const p = await loadPolicy(store, testConfig(), silentLogger);
+    expect(p.settings.senderName).toBe("自定义助手");
+    expect(p.settings.retentionDays).toBe(30);
+    expect(p.rules.guidance).toBe("保留这条提示");
+    expect(p.rules.categories.newsletter.action).toBe("digest");
   });
 
   it("数据损坏或 D1 不可用时退回默认值，不影响收信", async () => {
     const store = new MemoryPolicyStore();
-    await store.append("rules", { categories: "坏数据" }, meta(0));
+    await store.put("rules", { categories: "坏数据" }, meta(), null);
     const p = await loadPolicy(store, testConfig(), silentLogger);
-    expect(p.rulesVersion).toBeNull();
     expect(p.rules.categories.spam.action).toBe("quarantine");
 
     store.fail = true;
@@ -299,8 +284,8 @@ describe("loadPolicy", () => {
   });
 });
 
-function meta(baseVersion: number) {
-  return { createdBy: "me@x.com", createdAt: "2026-11-30T00:00:00Z", note: "", baseVersion };
+function meta(): PolicyMeta {
+  return { updatedBy: "me@x.com", updatedAt: "2026-11-30T00:00:00Z" };
 }
 
 const ORIGIN = "https://mail-assistant.example";
@@ -322,11 +307,9 @@ const record = {
   decisionReason: "不紧急，收进日报",
   auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: "mx.cloudflare.net" } as const,
   classifierTrace: null,
+  senderRuleId: null,
   rawKey: "2026/11/30/x.eml",
   digestedAt: null,
-  settingsVersion: null,
-  rulesVersion: null,
-  senderRuleId: null,
 };
 
 function apiDeps(store = new MemoryPolicyStore(), raw: Uint8Array | null = eml()) {
@@ -396,44 +379,74 @@ describe("设置与规则接口", () => {
   it("读取：未保存过时返回默认值、只读项和命中次数", async () => {
     const { deps } = apiDeps();
     const s = (await call(deps, "GET", "/settings")).body as SettingsResponse;
-    expect(s.version).toBeNull();
+    expect(s.meta).toBeNull();
     expect(s.readonly.destination).toBe("me@example.com");
     const r = (await call(deps, "GET", "/rules")).body as RulesResponse;
     expect(r.hits).toEqual({ rule0001: 3 });
     expect(r.data.categories.spam.action).toBe("quarantine");
   });
 
-  it("保存生成新版本并记下保存人；基于旧版本保存返回 409", async () => {
+  it("保存覆盖当前配置并记录更新人与时间", async () => {
     const { deps } = apiDeps();
-    const data = testRules({ guidance: "第一版" });
-    const first = await call(deps, "PUT", "/rules", { baseVersion: 0, data, note: "初版" });
+    const first = await call(deps, "PUT", "/rules", {
+      data: testRules({ guidance: "第一版" }),
+      baseUpdatedAt: null,
+    });
     expect(first.status).toBe(200);
-    expect((first.body as SaveResponse).version).toMatchObject({
-      version: 1,
-      createdBy: "me@x.com",
-      note: "初版",
+    const firstMeta = (first.body as SaveResponse).meta;
+    expect(firstMeta).toEqual({
+      updatedBy: "me@x.com",
+      updatedAt: "2026-11-30T12:00:00.000Z",
     });
 
-    const stale = await call(deps, "PUT", "/rules", { baseVersion: 0, data });
+    if (deps.policy) deps.policy.now = () => new Date("2026-11-30T12:05:00Z");
+    const second = await call(deps, "PUT", "/rules", {
+      data: testRules({ guidance: "第二版" }),
+      baseUpdatedAt: firstMeta.updatedAt,
+    });
+    expect(second.status).toBe(200);
+
+    const current = (await call(deps, "GET", "/rules")).body as RulesResponse;
+    expect(current.data.guidance).toBe("第二版");
+    expect(current.meta?.updatedBy).toBe("me@x.com");
+  });
+
+  it("编辑期间有人先保存时返回 409，不覆盖对方的修改", async () => {
+    const { deps } = apiDeps();
+    const a = await call(deps, "PUT", "/rules", {
+      data: testRules({ guidance: "A 的修改" }),
+      baseUpdatedAt: null,
+    });
+    expect(a.status).toBe(200);
+
+    const b = await call(deps, "PUT", "/rules", {
+      data: testRules({ guidance: "B 的修改" }),
+      baseUpdatedAt: null,
+    });
+    expect(b.status).toBe(409);
+    expect((b.body as ConflictBody).latest).toEqual((a.body as SaveResponse).meta);
+
+    const stale = await call(deps, "PUT", "/rules", {
+      data: testRules({ guidance: "B 的修改" }),
+      baseUpdatedAt: "2026-01-01T00:00:00.000Z",
+    });
     expect(stale.status).toBe(409);
-    expect((stale.body as ConflictBody).latest?.version).toBe(1);
 
-    const second = await call(deps, "PUT", "/rules", { baseVersion: 1, data });
-    expect((second.body as SaveResponse).version.version).toBe(2);
+    const current = (await call(deps, "GET", "/rules")).body as RulesResponse;
+    expect(current.data.guidance).toBe("A 的修改");
+  });
 
-    const history = (await call(deps, "GET", "/rules/versions")).body as VersionsResponse;
-    expect(history.items.map((v) => v.version)).toEqual([2, 1]);
-    const v1 = (await call(deps, "GET", "/rules/versions/1")).body as {
-      data: { guidance: string };
-    };
-    expect(v1.data.guidance).toBe("第一版");
+  it("缺少 baseUpdatedAt 返回 400", async () => {
+    const { deps } = apiDeps();
+    const res = await call(deps, "PUT", "/rules", { data: testRules() });
+    expect(res.status).toBe(400);
   });
 
   it("校验失败返回字段路径", async () => {
     const { deps } = apiDeps();
     const res = await call(deps, "PUT", "/settings", {
-      baseVersion: 0,
       data: { ...applySettingsDefaults(), retentionDays: 0 },
+      baseUpdatedAt: null,
     });
     expect(res.status).toBe(422);
     expect((res.body as ValidationBody).issues).toEqual([
@@ -530,5 +543,26 @@ describe("evaluate", () => {
     });
     expect(out.decision.action).toBe("forward");
     expect(out.signals.allowlisted).toBe(true);
+  });
+
+  it("单模型分类没有 trace 时补上，处理路径记为模型名", async () => {
+    const mail = await parseMail(eml());
+    const out = await evaluate(mail, "alice@example.com", {
+      config: testConfig(),
+      rules: testRules(),
+      classifier: new FakeClassifier(
+        classification({ category: "newsletter", confidence: 0.8 }),
+        "llm",
+      ),
+      requestId: "t",
+      receivedAt: new Date("2026-11-30T00:00:00Z"),
+      logger: silentLogger,
+    });
+    expect(out.decision.source).toBe("ai");
+    expect(out.classification?.trace).toEqual({
+      resolvedBy: "llm",
+      escalation: null,
+      steps: [{ classifier: "llm", ok: true, category: "newsletter", confidence: 0.8 }],
+    });
   });
 });

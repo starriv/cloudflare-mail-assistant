@@ -1,16 +1,14 @@
 import { CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { SaveFeedback } from "./use-policy-draft";
 
 export interface SaveBarProps {
   dirty: boolean;
   saving: boolean;
   feedback: SaveFeedback | null;
-  onSave: (note: string) => Promise<boolean>;
+  onSave: () => Promise<boolean>;
   onDiscard: () => void;
   onReloadLatest: () => void;
 }
@@ -24,7 +22,6 @@ export function SaveBar({
   onReloadLatest,
 }: SaveBarProps) {
   const { t } = useTranslation();
-  const [note, setNote] = useState("");
   if (!dirty && !feedback) return null;
 
   const bad = feedback && feedback.kind !== "saved";
@@ -49,46 +46,21 @@ export function SaveBar({
           ) : (
             <span className="h-2 w-2 shrink-0 rounded-full bg-glaze-accent" aria-hidden="true" />
           )}
-          <span className="min-w-0">
-            {feedback?.message ?? t("policy.unsavedChanges")}
-            {feedback?.kind === "conflict" &&
-              feedback.latest &&
-              t("policy.conflictSuffix", {
-                version: feedback.latest.version,
-                by: feedback.latest.createdBy,
-              })}
-          </span>
+          <span className="min-w-0">{feedback?.message ?? t("policy.unsavedChanges")}</span>
         </p>
 
         {feedback?.kind === "conflict" && (
-          <Button variant="secondary" size="sm" onClick={onReloadLatest}>
+          <Button variant="secondary" size="sm" onClick={onReloadLatest} disabled={saving}>
             {t("policy.reloadLatest")}
           </Button>
         )}
 
         {dirty && (
           <>
-            <Input
-              aria-label={t("policy.notePlaceholder")}
-              placeholder={t("policy.notePlaceholder")}
-              value={note}
-              maxLength={100}
-              inputSize="sm"
-              surface="soft"
-              onChange={(e) => setNote(e.target.value)}
-              className="max-w-[260px] flex-1 basis-[160px]"
-            />
             <Button variant="ghost" size="sm" onClick={onDiscard} disabled={saving}>
               {t("policy.discard")}
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={async () => {
-                if (await onSave(note.trim())) setNote("");
-              }}
-              disabled={saving}
-            >
+            <Button variant="primary" size="sm" onClick={() => void onSave()} disabled={saving}>
               {saving ? t("policy.saving") : t("policy.save")}
             </Button>
           </>

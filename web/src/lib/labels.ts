@@ -49,11 +49,10 @@ const PATH_HUE: Record<string, Hue> = {
   llm: "lilac",
   rule: "mint",
   fallback: "peach",
-  ai: "sky",
   unknown: "lemon",
 };
 
-const KNOWN_PATHS = new Set(["clairic", "clairic+llm", "llm", "rule", "fallback", "ai", "unknown"]);
+const KNOWN_PATHS = new Set(["clairic", "clairic+llm", "llm", "rule", "fallback", "unknown"]);
 
 export function pathLabel(path: string): string {
   if (KNOWN_PATHS.has(path)) {

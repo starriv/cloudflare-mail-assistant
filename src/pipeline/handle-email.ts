@@ -5,15 +5,23 @@ import { parseMail } from "../mail/parse";
 import { broadcast, type NoticeChannel } from "../notify/channel";
 import { toSummaryNotice } from "../notify/notice";
 import type { Policy } from "../policy/policy";
-import type { Classifier, InboundEmail, Mailer, MessageStore, RawArchive } from "../ports";
+import type {
+  Classifier,
+  DocumentExtractor,
+  InboundEmail,
+  Mailer,
+  MessageStore,
+  RawArchive,
+} from "../ports";
 import { renderSummaryMail } from "../render/summary-mail";
 import { fallbackDecision } from "./decide";
 import { evaluate } from "./evaluate";
 
 export interface EmailDeps {
   config: Config;
-  policy: Pick<Policy, "rules" | "rulesVersion" | "settingsVersion">;
+  policy: Pick<Policy, "rules">;
   classifier: Classifier;
+  extractor?: DocumentExtractor;
   mailer: Mailer;
   channels: readonly NoticeChannel[];
   store: MessageStore;
@@ -42,11 +50,7 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
     await inbound.forward(config.destination, assistantHeaders(decision, null));
     log.info("mail_forwarded", { source: decision.source, reason: decision.reason });
     if (recordFallback) {
-      await saveBestEffort(
-        deps.store,
-        toFallbackRecord(id, receivedAt, inbound, decision, deps.policy),
-        log,
-      );
+      await saveBestEffort(deps.store, toFallbackRecord(id, receivedAt, inbound, decision), log);
     }
     return { id, decision, delivery: "forwarded", classification: null };
   };
@@ -70,6 +74,7 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
     config,
     rules: deps.policy.rules,
     classifier: deps.classifier,
+    ...(deps.extractor ? { extractor: deps.extractor } : {}),
     requestId: id,
     receivedAt,
     logger: log,
@@ -96,7 +101,6 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
     classification,
     decision,
     rawKey,
-    policy: deps.policy,
   });
 
   if (decision.action === "forward") {
@@ -238,7 +242,6 @@ interface RecordArgs {
   classification: Classification | null;
   decision: Decision;
   rawKey: string | null;
-  policy: EmailDeps["policy"];
 }
 
 function toFallbackRecord(
@@ -246,7 +249,6 @@ function toFallbackRecord(
   receivedAt: Date,
   inbound: InboundEmail,
   decision: Decision,
-  policy: EmailDeps["policy"],
 ): MessageRecord {
   return {
     id,
@@ -268,8 +270,6 @@ function toFallbackRecord(
     classifierTrace: null,
     rawKey: null,
     digestedAt: null,
-    settingsVersion: policy.settingsVersion,
-    rulesVersion: policy.rulesVersion,
     senderRuleId: null,
   };
 }
@@ -296,8 +296,6 @@ function toRecord(a: RecordArgs): MessageRecord {
     classifierTrace: c?.trace ?? null,
     rawKey: a.rawKey,
     digestedAt: null,
-    settingsVersion: a.policy.settingsVersion,
-    rulesVersion: a.policy.rulesVersion,
     senderRuleId: a.signals.senderRule?.id ?? null,
   };
 }

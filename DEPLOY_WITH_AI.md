@@ -33,7 +33,7 @@ Follow the phases below **in order**. Do **not** invent placeholder emails when 
 Before running commands, keep these hard codebase invariants in mind:
 
 - **Worker Entrypoint**: `src/index.ts` exports three handlers:
-  - `email(message, env, ctx)`: Receives inbound emails from Cloudflare Email Routing, checks SPF/DKIM/DMARC & sender allowlist/blocklist, archives raw `.eml` to R2 (`RAW_MAIL`), runs two-tier Workers AI classification/extraction (`@cf/cloudflare/clairic` + `@cf/meta/llama-3.3-70b-instruct-fp8-fast`), stores metadata/summaries in D1 (`DB`, **never** raw email bodies), and either delivers an instant summary card (`MAILER` + optional Telegram push), queues for the morning digest, or quarantines. Any unexpected failure falls back to `message.forward(DESTINATION_ADDRESS)` so mail is never lost.
+  - `email(message, env, ctx)`: Receives inbound emails from Cloudflare Email Routing, checks SPF/DKIM/DMARC & sender rules, archives raw `.eml` to R2 (`RAW_MAIL`), runs two-tier Workers AI classification/extraction (`@cf/cloudflare/clairic` + `@cf/meta/llama-3.3-70b-instruct-fp8-fast`), stores metadata/summaries in D1 (`DB`, **never** raw email bodies), and either delivers an instant summary card (`MAILER` + optional Telegram push), queues for the morning digest, or quarantines. Any unexpected failure falls back to `message.forward(DESTINATION_ADDRESS)` so mail is never lost.
   - `scheduled(controller, env, ctx)`: Triggered daily (`0 0 * * *` UTC by default) to send a categorized digest email and clean up expired metadata/digest entries according to `RETENTION_DAYS`.
   - `fetch(request, env, ctx)`:
     - `GET /health` → public health check returning `{"ok":true}`.

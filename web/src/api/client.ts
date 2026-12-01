@@ -15,8 +15,6 @@ import type {
   TelegramTestResponse,
   TestRunRequest,
   TestRunResponse,
-  VersionResponse,
-  VersionsResponse,
 } from "@server/dashboard/contract";
 import type { Filters } from "@/lib/url-state";
 
@@ -98,10 +96,6 @@ export const api = {
   rawUrl: (id: string) => `${API_BASE}/messages/${encodeURIComponent(id)}/raw`,
   settings: (signal?: AbortSignal) => getJson<SettingsResponse>("/settings", signal),
   rules: (signal?: AbortSignal) => getJson<RulesResponse>("/rules", signal),
-  versions: (kind: PolicyKind, signal?: AbortSignal) =>
-    getJson<VersionsResponse>(`/${kind}/versions`, signal),
-  version: <K extends PolicyKind>(kind: K, v: number, signal?: AbortSignal) =>
-    getJson<VersionResponse<K>>(`/${kind}/versions/${v}`, signal),
   save: (kind: PolicyKind, body: SaveRequest) => request<SaveResponse>("PUT", `/${kind}`, { body }),
   testRun: (body: TestRunRequest) => request<TestRunResponse>("POST", "/rules/test", { body }),
   telegramStatus: (signal?: AbortSignal) => getJson<TelegramStatusResponse>("/telegram", signal),

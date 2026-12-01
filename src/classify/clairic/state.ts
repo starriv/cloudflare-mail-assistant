@@ -1,5 +1,4 @@
-import { normalizeBody, truncate } from "../../lib/text";
-import { type ClassifyInput, describeAttachments } from "../input";
+import { type ClassifyInput, composeMailContent, describeAttachments } from "../input";
 
 const SIGNAL_HEADER = "【系统检测】";
 const MAIL_HEADER = "【邮件】";
@@ -9,14 +8,14 @@ const neutralizeSectionMarkers = (s: string): string =>
 
 export function buildState(input: ClassifyInput, maxBodyChars: number): string {
   const s = input.signals;
-  const body = truncate(normalizeBody(input.body), maxBodyChars);
+  const content = composeMailContent(input, maxBodyChars);
   const mailBlock = [
     `发件人：${input.fromName ? `${input.fromName} ` : ""}<${input.fromAddress}>`,
     `主题：${input.subject || "(无主题)"}`,
     `日期：${input.date ?? "未知"}`,
     `附件：${describeAttachments(input)}`,
     "",
-    body || "(正文为空)",
+    content,
   ]
     .map(neutralizeSectionMarkers)
     .join("\n");
