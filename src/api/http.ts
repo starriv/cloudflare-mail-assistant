@@ -12,6 +12,7 @@ export type ApiErrorCode =
   | "VALIDATION_ERROR"
   | "PLAN_RESTRICTED"
   | "MAIL_SEND_FAILED"
+  | "AI_ERROR"
   | "SERVICE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 

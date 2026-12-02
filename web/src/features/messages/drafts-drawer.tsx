@@ -29,7 +29,7 @@ export function DraftsDrawer({
       await del.mutateAsync(id);
     } catch (err) {
       toast({
-        title: t("mailbox.compose.sendFailedToast", {
+        title: t("mailbox.compose.deleteDraftFailedToast", {
           message: err instanceof Error ? err.message : String(err),
         }),
         status: "error",

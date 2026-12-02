@@ -1,4 +1,4 @@
-import type { AiRunner } from "../classify/runtime";
+import { type AiRunner, callModel } from "../classify/runtime";
 import type { AiGatewayConfig } from "../config";
 import type { MessageRecord } from "../domain/types";
 
@@ -30,6 +30,7 @@ export class WorkersAiMailAssistant implements AiMailAssistant {
     private readonly ai: AiRunner,
     private readonly model: string,
     private readonly gateway: AiGatewayConfig | null,
+    private readonly timeoutMs = 25_000,
   ) {}
 
   async generateReplyDraft(input: {
@@ -70,7 +71,7 @@ export class WorkersAiMailAssistant implements AiMailAssistant {
       "</user_instruction>",
     ].join("\n");
 
-    return this.runJson(system, user, defaultSubject);
+    return this.runJson(system, user, defaultSubject, input.original.id);
   }
 
   async polishDraft(input: {
@@ -101,17 +102,23 @@ export class WorkersAiMailAssistant implements AiMailAssistant {
       "</user_instruction>",
     ].join("\n");
 
-    return this.runJson(system, user, input.subject);
+    return this.runJson(system, user, input.subject, undefined);
   }
 
   private async runJson(
     system: string,
     user: string,
     fallbackSubject: string,
+    requestId: string | undefined,
   ): Promise<DraftGenerationResult> {
-    const opts = this.gateway ? { gateway: { id: this.gateway.id, skipCache: true } } : undefined;
-    const raw = (await this.ai.run(
-      this.model,
+    const raw = await callModel(
+      this.ai,
+      {
+        model: this.model,
+        maxBodyChars: 6000,
+        timeoutMs: this.timeoutMs,
+        gateway: this.gateway,
+      },
       {
         messages: [
           { role: "system", content: system },
@@ -120,33 +127,93 @@ export class WorkersAiMailAssistant implements AiMailAssistant {
         max_tokens: 1024,
         temperature: 0.4,
       },
-      opts,
-    )) as { response?: string };
+      requestId,
+    );
 
-    const text = (raw?.response ?? "").trim();
+    return extractDraftResult(raw, fallbackSubject);
+  }
+}
+
+export function extractDraftResult(raw: unknown, fallbackSubject: string): DraftGenerationResult {
+  const candidate = unwrapModelOutput(raw);
+
+  if (candidate && typeof candidate === "object") {
+    const fromObj = toDraftResult(candidate as Record<string, unknown>, fallbackSubject);
+    if (fromObj) return fromObj;
+  }
+
+  if (typeof candidate === "string") {
+    const text = candidate.trim();
     const cleaned = text
       .replace(/^```(?:json)?\s*/i, "")
       .replace(/\s*```$/i, "")
       .trim();
-    try {
-      const parsed = JSON.parse(cleaned) as { subject?: unknown; textBody?: unknown };
-      if (typeof parsed.textBody === "string" && parsed.textBody.trim()) {
-        return {
-          subject:
-            typeof parsed.subject === "string" && parsed.subject.trim()
-              ? parsed.subject.trim()
-              : fallbackSubject,
-          textBody: parsed.textBody.trim(),
-        };
-      }
-    } catch {
-      // Fallback to raw text if model didn't wrap in JSON
+
+    const direct = tryParseDraftJson(cleaned, fallbackSubject);
+    if (direct) return direct;
+
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      const sliced = tryParseDraftJson(cleaned.slice(start, end + 1), fallbackSubject);
+      if (sliced) return sliced;
     }
-    return {
-      subject: fallbackSubject,
-      textBody: cleaned || text,
-    };
+
+    const plain = cleaned || text;
+    if (plain) {
+      return {
+        subject: fallbackSubject,
+        textBody: plain,
+      };
+    }
   }
+
+  throw new Error("AI 模型未返回有效的邮件内容");
+}
+
+function unwrapModelOutput(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = raw as Record<string, unknown>;
+  if ("response" in obj && obj.response !== undefined && obj.response !== null) {
+    return obj.response;
+  }
+  const choices = obj.choices;
+  if (Array.isArray(choices) && choices.length > 0) {
+    const first = choices[0] as { message?: { content?: unknown } } | undefined;
+    if (first?.message?.content !== undefined) return first.message.content;
+  }
+  if ("textBody" in obj) return obj;
+  return undefined;
+}
+
+function tryParseDraftJson(raw: string, fallbackSubject: string): DraftGenerationResult | null {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object") {
+      return toDraftResult(parsed as Record<string, unknown>, fallbackSubject);
+    }
+  } catch {
+    // Non-JSON string; caller falls back to plain text if non-empty
+  }
+  return null;
+}
+
+function toDraftResult(
+  parsed: Record<string, unknown>,
+  fallbackSubject: string,
+): DraftGenerationResult | null {
+  const body =
+    typeof parsed.textBody === "string"
+      ? parsed.textBody.trim()
+      : typeof parsed.body === "string"
+        ? parsed.body.trim()
+        : "";
+  if (!body) return null;
+  const subj = typeof parsed.subject === "string" ? parsed.subject.trim() : "";
+  return {
+    subject: subj || fallbackSubject,
+    textBody: body,
+  };
 }
 
 function escapeTag(value: string): string {

@@ -110,6 +110,10 @@ export function ComposeDialog({
   );
   const [toError, setToError] = useState<string | null>(null);
   const [subjectError, setSubjectError] = useState<string | null>(null);
+  const [dialogNotice, setDialogNotice] = useState<{
+    kind: "error" | "success";
+    message: string;
+  } | null>(null);
   const [idemKey, setIdemKey] = useState(() => crypto.randomUUID());
 
   useEffect(() => {
@@ -130,6 +134,7 @@ export function ComposeDialog({
     setUndoSnapshot(null);
     setToError(null);
     setSubjectError(null);
+    setDialogNotice(null);
     setIdemKey(crypto.randomUUID());
   }, [open, seed]);
 
@@ -185,16 +190,17 @@ export function ComposeDialog({
   }
 
   async function handleSaveDraft() {
+    setDialogNotice(null);
     try {
       await ensureDraftSaved();
-      toast({ title: t("mailbox.compose.draftSavedToast"), status: "normal" });
+      setDialogNotice({ kind: "success", message: t("mailbox.compose.draftSavedToast") });
     } catch (err) {
       if (err instanceof RecipientFormatError) return;
-      toast({
-        title: t("mailbox.compose.sendFailedToast", {
+      setDialogNotice({
+        kind: "error",
+        message: t("mailbox.compose.draftSaveFailedToast", {
           message: err instanceof Error ? err.message : String(err),
         }),
-        status: "error",
       });
     }
   }
@@ -202,6 +208,7 @@ export function ComposeDialog({
   async function handlePolish(instructionOverride?: string) {
     const instr = (instructionOverride ?? polishInstruction).trim();
     if (!instr) return;
+    setDialogNotice(null);
     try {
       const prev = { subject, textBody };
       const id = await ensureDraftSaved();
@@ -215,31 +222,32 @@ export function ComposeDialog({
       setTextBody(res.polished.textBody);
       if (!instructionOverride) setPolishInstruction("");
       resetIdempotency();
-      toast({ title: t("mailbox.compose.polishedToast"), status: "normal" });
+      setDialogNotice({ kind: "success", message: t("mailbox.compose.polishedToast") });
     } catch (err) {
       if (err instanceof RecipientFormatError) return;
-      toast({
-        title: t("mailbox.compose.sendFailedToast", {
+      setDialogNotice({
+        kind: "error",
+        message: t("mailbox.compose.polishFailedToast", {
           message: err instanceof Error ? err.message : String(err),
         }),
-        status: "error",
       });
     }
   }
 
   async function handleFileSelect(files: FileList | null) {
     if (!files?.length) return;
+    setDialogNotice(null);
     for (const file of Array.from(files)) {
       try {
         const uploaded = await uploadAtt.mutateAsync(file);
         setAttachments((prev) => [...prev, uploaded]);
         resetIdempotency();
       } catch (err) {
-        toast({
-          title: t("mailbox.compose.sendFailedToast", {
+        setDialogNotice({
+          kind: "error",
+          message: t("mailbox.compose.uploadFailedToast", {
             message: err instanceof Error ? err.message : String(err),
           }),
-          status: "error",
         });
       }
     }
@@ -248,6 +256,7 @@ export function ComposeDialog({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setDialogNotice(null);
     const parsedTo = parseAddressList(toInput);
     const parsedCc = parseAddressList(ccInput);
 
@@ -277,14 +286,14 @@ export function ComposeDialog({
           idempotencyKey: idemKey,
         });
       }
-      toast({ title: t("mailbox.compose.sentToast"), status: "normal" });
       onOpenChange(false);
+      toast({ title: t("mailbox.compose.sentToast"), status: "normal" });
     } catch (err) {
-      toast({
-        title: t("mailbox.compose.sendFailedToast", {
+      setDialogNotice({
+        kind: "error",
+        message: t("mailbox.compose.sendFailedToast", {
           message: err instanceof Error ? err.message : String(err),
         }),
-        status: "error",
       });
     }
   }
@@ -512,6 +521,19 @@ export function ComposeDialog({
               </span>
             ))}
           </div>
+        )}
+
+        {dialogNotice && (
+          <p
+            role={dialogNotice.kind === "error" ? "alert" : "status"}
+            className={
+              dialogNotice.kind === "error"
+                ? "m-0 rounded-inner bg-glaze-danger-bg px-3.5 py-2.5 text-[13px] font-medium text-glaze-danger-fg"
+                : "m-0 rounded-inner bg-glaze-active-bg px-3.5 py-2 text-[12.5px] font-medium text-glaze-active-fg"
+            }
+          >
+            {dialogNotice.message}
+          </p>
         )}
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">

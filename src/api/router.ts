@@ -1,3 +1,4 @@
+import { ClassificationError } from "../classify/runtime";
 import { handlePolicyApi, type PolicyApiDeps } from "../dashboard/policy-api";
 import type { ApiScope, DraftAttachment } from "../domain/types";
 import { domainOf } from "../lib/address";
@@ -7,7 +8,7 @@ import { sanitizeMailHtml } from "../mail/sanitize-html";
 import { resolve } from "../policy/policy";
 import { issuesOf, RulesSchema, type SenderRule } from "../policy/schema";
 import type { Mailer, MessageStore, RawArchive } from "../ports";
-import type { AiMailAssistant } from "./ai-assistant";
+import type { AiMailAssistant, DraftGenerationResult } from "./ai-assistant";
 import { type AttachmentsRepository, toPublicAttachment } from "./attachments-repo";
 import { type ApiPrincipal, authenticateV1, hasScope, type TokenStore } from "./auth";
 import type { DevicesRepository } from "./devices-repo";
@@ -452,13 +453,23 @@ async function dispatch(
         }
       }
 
-      const generated = await deps.ai.generateReplyDraft({
-        original: record,
-        originalBody,
-        instruction: body.instruction,
-        ...(body.tone ? { tone: body.tone } : {}),
-        ...(body.language ? { language: body.language } : {}),
-      });
+      let generated: DraftGenerationResult;
+      try {
+        generated = await deps.ai.generateReplyDraft({
+          original: record,
+          originalBody,
+          instruction: body.instruction,
+          ...(body.tone ? { tone: body.tone } : {}),
+          ...(body.language ? { language: body.language } : {}),
+        });
+      } catch (err) {
+        deps.logger.error("ai_assist_failed", { op: "draft", id, error: String(err) });
+        throw new ApiError(
+          502,
+          "AI_ERROR",
+          err instanceof ClassificationError ? err.message : "AI 起草失败，请稍后重试",
+        );
+      }
 
       const replyAddr = record.replyTo || record.fromAddress;
       const to = [
@@ -674,13 +685,23 @@ async function dispatch(
       const draft = await deps.drafts.get(draftId);
       if (!draft) throw new ApiError(404, "NOT_FOUND", "草稿不存在");
 
-      const polished = await deps.ai.polishDraft({
-        subject: draft.subject,
-        textBody: draft.textBody,
-        instruction: body.instruction,
-        ...(body.tone ? { tone: body.tone } : {}),
-        ...(body.language ? { language: body.language } : {}),
-      });
+      let polished: DraftGenerationResult;
+      try {
+        polished = await deps.ai.polishDraft({
+          subject: draft.subject,
+          textBody: draft.textBody,
+          instruction: body.instruction,
+          ...(body.tone ? { tone: body.tone } : {}),
+          ...(body.language ? { language: body.language } : {}),
+        });
+      } catch (err) {
+        deps.logger.error("ai_assist_failed", { op: "polish", draftId, error: String(err) });
+        throw new ApiError(
+          502,
+          "AI_ERROR",
+          err instanceof ClassificationError ? err.message : "AI 润色失败，请稍后重试",
+        );
+      }
 
       if (body.applyToDraft) {
         const updated = await deps.drafts.update(
