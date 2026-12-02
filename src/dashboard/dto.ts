@@ -1,4 +1,4 @@
-import type { MessageRecord } from "../domain/types";
+import type { Action, MessageRecord } from "../domain/types";
 
 export interface ListItemDto {
   id: string;
@@ -10,7 +10,7 @@ export interface ListItemDto {
   category: MessageRecord["category"];
   importance: MessageRecord["importance"];
   confidence: number | null;
-  action: MessageRecord["action"];
+  action: Action;
   path: string;
   escalated: boolean;
   dmarc: MessageRecord["auth"]["dmarc"];
@@ -44,7 +44,7 @@ export function toListItemDto(r: MessageRecord): ListItemDto {
     category: r.category,
     importance: r.importance,
     confidence: r.confidence,
-    action: r.action,
+    action: r.action === "sent" ? "forward" : r.action,
     path: pathOf(r),
     escalated: Boolean(r.classifierTrace?.escalation),
     dmarc: r.auth.dmarc,

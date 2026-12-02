@@ -162,13 +162,15 @@ export class MemoryStore implements MessageStore {
   }
   async purgeBefore(cutoff: Date) {
     let n = 0;
+    const rawKeys: string[] = [];
     for (const [id, r] of this.records) {
       if (r.digestedAt && r.receivedAt < cutoff.toISOString()) {
+        if (r.rawKey) rawKeys.push(r.rawKey);
         this.records.delete(id);
         n++;
       }
     }
-    return n;
+    return { purged: n, rawKeys };
   }
 }
 

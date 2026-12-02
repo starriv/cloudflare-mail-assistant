@@ -14,15 +14,22 @@ export async function parseMail(raw: Uint8Array): Promise<ParsedMail> {
     if (!plain || fromHtml.length > plain.length * 2) text = fromHtml;
   }
 
+  const rawInReplyTo = email.inReplyTo?.trim() || null;
+  const rawReferences = parseReferences(email.references);
+
   return {
     messageId: email.messageId ?? null,
+    inReplyTo: rawInReplyTo,
+    references: rawReferences,
     from: toMailbox(email.from),
     replyTo: (email.replyTo ?? []).flatMap(flattenAddress)[0] ?? null,
     returnPath: email.returnPath ? singleLine(email.returnPath).toLowerCase() : null,
     to: (email.to ?? []).flatMap(flattenAddress),
+    cc: (email.cc ?? []).flatMap(flattenAddress),
     subject: singleLine(email.subject ?? ""),
     date: email.date ?? null,
     text,
+    html: email.html ?? null,
     otp: cleanVerificationCode(email.otp?.code) ?? null,
     headers: email.headers.map((h): MailHeader => ({ key: h.key.toLowerCase(), value: h.value })),
     attachments: email.attachments.map((a): ParsedAttachment => {
@@ -38,6 +45,52 @@ export async function parseMail(raw: Uint8Array): Promise<ParsedMail> {
       };
     }),
   };
+}
+
+export interface ParsedMailBody {
+  text: string;
+  html: string | null;
+  attachments: {
+    id: string;
+    filename: string;
+    mimeType: string;
+    size: number;
+    inline: boolean;
+    contentId: string | null;
+    content: Uint8Array;
+  }[];
+}
+
+export async function parseMailBody(raw: Uint8Array): Promise<ParsedMailBody> {
+  const email = await PostalMime.parse(raw, { attachmentEncoding: "arraybuffer" });
+  const plain = email.text?.trim() ?? "";
+  let text = plain ? (email.text as string) : "";
+  if (email.html && !plain) {
+    text = htmlToText(email.html);
+  }
+  return {
+    text,
+    html: email.html ?? null,
+    attachments: email.attachments.map((a, idx) => ({
+      id: `att-${idx}`,
+      filename: singleLine(a.filename ?? "(未命名)"),
+      mimeType: a.mimeType || "application/octet-stream",
+      size: byteLength(a.content),
+      inline: a.disposition === "inline",
+      contentId: a.contentId ?? null,
+      content: toBytes(a.content),
+    })),
+  };
+}
+
+function parseReferences(refs: string | undefined): string[] {
+  if (!refs) return [];
+  const matches = refs.match(/<[^>]+>/g);
+  if (matches?.length) return [...new Set(matches.map((s) => s.trim()))];
+  return refs
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function toMailbox(a: PmAddress | undefined): MailAddress | null {

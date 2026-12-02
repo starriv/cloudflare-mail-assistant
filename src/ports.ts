@@ -23,10 +23,12 @@ export interface OutgoingAttachment {
 
 export interface OutgoingMail {
   from: MailAddress;
-  to: MailAddress;
+  to: MailAddress | MailAddress[];
+  cc?: MailAddress[];
+  bcc?: MailAddress[];
   subject: string;
   text: string;
-  html: string;
+  html?: string;
   replyTo?: MailAddress;
   headers?: Record<string, string>;
   attachments?: OutgoingAttachment[];
@@ -48,11 +50,19 @@ export interface DocumentExtractor {
   ): Promise<ExtractedAttachment[]>;
 }
 
+export interface PurgeResult {
+  purged: number;
+  rawKeys: string[];
+}
+
 export interface MessageStore {
   save(record: MessageRecord): Promise<void>;
   listUndigested(limit: number): Promise<MessageRecord[]>;
   markDigested(ids: string[], at: Date): Promise<void>;
-  purgeBefore(cutoff: Date): Promise<number>;
+  /** 清理过期数据，返回需要从 R2 删除的对象键（.eml 原文与孤立上传附件） */
+  purgeBefore(cutoff: Date): Promise<PurgeResult>;
+  findThreadId?(messageIds: readonly string[]): Promise<string | null>;
+  purgeExpiredAux?(now: Date): Promise<void>;
 }
 
 export interface RawArchive {

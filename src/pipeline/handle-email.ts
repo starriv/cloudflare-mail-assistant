@@ -2,6 +2,7 @@ import type { Config } from "../config";
 import type { Classification, Decision, MessageRecord, ParsedMail, Signals } from "../domain/types";
 import { errorFields, type Logger } from "../lib/logger";
 import { parseMail } from "../mail/parse";
+import { computeThreadId, makeSnippet } from "../mail/thread";
 import { broadcast, type NoticeChannel } from "../notify/channel";
 import { toSummaryNotice } from "../notify/notice";
 import type { Policy } from "../policy/policy";
@@ -92,15 +93,26 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
     log,
   );
 
+  const parentCandidates = [
+    ...(mail.inReplyTo ? [mail.inReplyTo] : []),
+    ...(mail.references ?? []),
+  ];
+  const existingThreadId =
+    parentCandidates.length && deps.store.findThreadId
+      ? await deps.store.findThreadId(parentCandidates).catch(() => null)
+      : null;
+
   const record = toRecord({
     id,
     receivedAt,
+    updatedAt: deps.now(),
     inbound,
     mail,
     signals,
     classification,
     decision,
     rawKey,
+    ...(existingThreadId ? { existingThreadId } : {}),
   });
 
   if (decision.action === "forward") {
@@ -236,12 +248,14 @@ async function saveBestEffort(store: MessageStore, record: MessageRecord, log: L
 interface RecordArgs {
   id: string;
   receivedAt: Date;
+  updatedAt: Date;
   inbound: InboundEmail;
   mail: ParsedMail;
   signals: Signals;
   classification: Classification | null;
   decision: Decision;
   rawKey: string | null;
+  existingThreadId?: string;
 }
 
 function toFallbackRecord(
@@ -250,9 +264,10 @@ function toFallbackRecord(
   inbound: InboundEmail,
   decision: Decision,
 ): MessageRecord {
+  const iso = receivedAt.toISOString();
   return {
     id,
-    receivedAt: receivedAt.toISOString(),
+    receivedAt: iso,
     messageId: null,
     fromAddress: inbound.envelopeFrom.toLowerCase() || "(未知发件人)",
     fromName: null,
@@ -271,14 +286,32 @@ function toFallbackRecord(
     rawKey: null,
     digestedAt: null,
     senderRuleId: null,
+    direction: "inbound",
+    threadId: id,
+    inReplyTo: null,
+    references: [],
+    cc: [],
+    bcc: [],
+    replyTo: null,
+    snippet: null,
+    hasAttachments: false,
+    isRead: false,
+    isStarred: false,
+    archivedAt: null,
+    snoozedUntil: null,
+    updatedAt: iso,
+    deletedAt: null,
   };
 }
 
 function toRecord(a: RecordArgs): MessageRecord {
   const c = a.classification;
+  const iso = a.receivedAt.toISOString();
+  const references = a.mail.references ?? [];
+  const inReplyTo = a.mail.inReplyTo ?? null;
   return {
     id: a.id,
-    receivedAt: a.receivedAt.toISOString(),
+    receivedAt: iso,
     messageId: a.mail.messageId,
     fromAddress: a.signals.senderAddress,
     fromName: a.mail.from?.name ?? null,
@@ -297,5 +330,27 @@ function toRecord(a: RecordArgs): MessageRecord {
     rawKey: a.rawKey,
     digestedAt: null,
     senderRuleId: a.signals.senderRule?.id ?? null,
+    direction: "inbound",
+    threadId:
+      a.existingThreadId ??
+      computeThreadId({
+        id: a.id,
+        messageId: a.mail.messageId,
+        inReplyTo,
+        references,
+      }),
+    inReplyTo,
+    references,
+    cc: a.mail.cc ?? [],
+    bcc: [],
+    replyTo: a.mail.replyTo?.address ?? null,
+    snippet: makeSnippet(a.mail.text),
+    hasAttachments: a.mail.attachments.length > 0,
+    isRead: false,
+    isStarred: false,
+    archivedAt: null,
+    snoozedUntil: null,
+    updatedAt: a.updatedAt.toISOString(),
+    deletedAt: null,
   };
 }

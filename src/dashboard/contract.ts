@@ -1,4 +1,11 @@
-import type { Action, Category, ClassifierTrace, Importance, MatchedRule } from "../domain/types";
+import type {
+  Action,
+  Category,
+  ClassifierTrace,
+  DecisionSource,
+  Importance,
+  MatchedRule,
+} from "../domain/types";
 import type { FieldIssue, PolicyData, PolicyKind } from "../policy/schema";
 import type { PolicyMeta } from "../policy/store";
 import type { ListItemDto } from "./dto";
@@ -89,7 +96,7 @@ export interface TestRunRequest {
 export interface TestOutcome {
   action: Action;
   reason: string;
-  source: "rule" | "ai" | "fallback";
+  source: DecisionSource;
   category: Category | null;
   importance: Importance | null;
   confidence: number | null;

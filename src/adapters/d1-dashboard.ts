@@ -6,7 +6,7 @@ import type {
   Stats,
 } from "../dashboard/repository";
 import { ACTIONS, type Action, type Category, type MessageRecord } from "../domain/types";
-import { fromRow, type Row } from "./d1-store";
+import { fromRow, type Row, softDeleteMessages } from "./d1-store";
 
 const PATH_SQL = `COALESCE(json_extract(classifier_trace, '$.resolvedBy'), decision_source)`;
 const ESCALATED_SQL = `json_extract(classifier_trace, '$.escalation') IS NOT NULL`;
@@ -20,31 +20,31 @@ export class D1DashboardRepository implements DashboardRepository {
     const [actions, categories, paths, flags, daily, queue] = await this.db.batch([
       this.db
         .prepare(
-          "SELECT action, count(*) AS n FROM messages WHERE received_at >= ? GROUP BY action",
+          "SELECT action, count(*) AS n FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND received_at >= ? GROUP BY action",
         )
         .bind(s),
       this.db
         .prepare(
-          "SELECT category, count(*) AS n FROM messages WHERE received_at >= ? GROUP BY category ORDER BY n DESC",
+          "SELECT category, count(*) AS n FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND received_at >= ? GROUP BY category ORDER BY n DESC",
         )
         .bind(s),
       this.db
         .prepare(
-          `SELECT ${PATH_SQL} AS path, count(*) AS n FROM messages WHERE received_at >= ? GROUP BY path ORDER BY n DESC`,
+          `SELECT ${PATH_SQL} AS path, count(*) AS n FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND received_at >= ? GROUP BY path ORDER BY n DESC`,
         )
         .bind(s),
       this.db
         .prepare(
-          `SELECT sum(CASE WHEN ${ESCALATED_SQL} THEN 1 ELSE 0 END) AS escalated, sum(CASE WHEN decision_source = 'fallback' THEN 1 ELSE 0 END) AS fallback FROM messages WHERE received_at >= ?`,
+          `SELECT sum(CASE WHEN ${ESCALATED_SQL} THEN 1 ELSE 0 END) AS escalated, sum(CASE WHEN decision_source = 'fallback' THEN 1 ELSE 0 END) AS fallback FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND received_at >= ?`,
         )
         .bind(s),
       this.db
         .prepare(
-          "SELECT date(received_at, ?) AS day, action, count(*) AS n FROM messages WHERE received_at >= ? GROUP BY day, action ORDER BY day",
+          "SELECT date(received_at, ?) AS day, action, count(*) AS n FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND received_at >= ? GROUP BY day, action ORDER BY day",
         )
         .bind(shift, s),
       this.db.prepare(
-        "SELECT (SELECT count(*) FROM messages WHERE digested_at IS NULL AND action = 'digest') AS pending, (SELECT max(digested_at) FROM messages) AS last",
+        "SELECT (SELECT count(*) FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND digested_at IS NULL AND action = 'digest') AS pending, (SELECT max(digested_at) FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL) AS last",
       ),
     ]);
 
@@ -78,7 +78,7 @@ export class D1DashboardRepository implements DashboardRepository {
   }
 
   async list(query: MessageQuery, since: Date): Promise<MessagePage> {
-    const where: string[] = ["received_at >= ?"];
+    const where: string[] = ["direction = 'inbound'", "deleted_at IS NULL", "received_at >= ?"];
     const binds: unknown[] = [since.toISOString()];
     if (query.action) {
       where.push("action = ?");
@@ -124,14 +124,17 @@ export class D1DashboardRepository implements DashboardRepository {
   async ruleHits(): Promise<Record<string, number>> {
     const { results } = await this.db
       .prepare(
-        "SELECT sender_rule_id AS id, count(*) AS n FROM messages WHERE sender_rule_id IS NOT NULL GROUP BY sender_rule_id",
+        "SELECT sender_rule_id AS id, count(*) AS n FROM messages WHERE sender_rule_id IS NOT NULL AND deleted_at IS NULL GROUP BY sender_rule_id",
       )
       .all<{ id: string; n: number }>();
     return Object.fromEntries(results.map((r) => [r.id, r.n]));
   }
 
   async get(id: string): Promise<MessageRecord | null> {
-    const row = await this.db.prepare("SELECT * FROM messages WHERE id = ?").bind(id).first<Row>();
+    const row = await this.db
+      .prepare("SELECT * FROM messages WHERE id = ? AND deleted_at IS NULL")
+      .bind(id)
+      .first<Row>();
     return row ? fromRow(row) : null;
   }
 
@@ -139,23 +142,8 @@ export class D1DashboardRepository implements DashboardRepository {
     const unique = [...new Set(ids)];
     if (!unique.length) return { deleted: 0, rawKeys: [] };
 
-    let deleted = 0;
-    const rawKeys: string[] = [];
-    for (let i = 0; i < unique.length; i += 90) {
-      const chunk = unique.slice(i, i + 90);
-      const placeholders = chunk.map(() => "?").join(",");
-      const [found, res] = await this.db.batch([
-        this.db
-          .prepare(`SELECT raw_key FROM messages WHERE id IN (${placeholders})`)
-          .bind(...chunk),
-        this.db.prepare(`DELETE FROM messages WHERE id IN (${placeholders})`).bind(...chunk),
-      ]);
-      for (const r of rows<{ raw_key: string | null }>(found)) {
-        if (r.raw_key) rawKeys.push(r.raw_key);
-      }
-      deleted += res?.meta.changes ?? 0;
-    }
-    return { deleted, rawKeys };
+    const { affected, rawKeys } = await softDeleteMessages(this.db, unique, new Date());
+    return { deleted: affected, rawKeys };
   }
 }
 

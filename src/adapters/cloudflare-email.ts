@@ -21,12 +21,15 @@ export class SendEmailMailer implements Mailer {
   constructor(private readonly binding: SendEmail) {}
 
   async send(mail: OutgoingMail): Promise<void> {
+    const to = Array.isArray(mail.to) ? mail.to.map(toEmailAddress) : toEmailAddress(mail.to);
     await this.binding.send({
       from: toEmailAddress(mail.from),
-      to: toEmailAddress(mail.to),
+      to,
+      ...(mail.cc?.length ? { cc: mail.cc.map(toEmailAddress) } : {}),
+      ...(mail.bcc?.length ? { bcc: mail.bcc.map(toEmailAddress) } : {}),
       subject: mail.subject,
       text: mail.text,
-      html: mail.html,
+      ...(mail.html !== undefined ? { html: mail.html } : {}),
       ...(mail.replyTo ? { replyTo: toEmailAddress(mail.replyTo) } : {}),
       ...(mail.headers ? { headers: mail.headers } : {}),
       ...(mail.attachments?.length

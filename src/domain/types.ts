@@ -51,13 +51,17 @@ export interface ExtractedAttachment {
 
 export interface ParsedMail {
   messageId: string | null;
+  inReplyTo?: string | null;
+  references?: string[];
   from: MailAddress | null;
   replyTo?: MailAddress | null;
   returnPath?: string | null;
   to: MailAddress[];
+  cc?: MailAddress[];
   subject: string;
   date: string | null;
   text: string;
+  html?: string | null;
   otp: string | null;
   headers: MailHeader[];
   attachments: ParsedAttachment[];
@@ -114,8 +118,12 @@ export interface ClassifierTrace {
 
 export const ACTIONS = ["forward", "digest", "quarantine"] as const;
 export type Action = (typeof ACTIONS)[number];
+export type StoredAction = Action | "sent";
 
-export type DecisionSource = "rule" | "ai" | "fallback";
+export type DecisionSource = "rule" | "ai" | "fallback" | "user";
+
+export const DIRECTIONS = ["inbound", "outbound"] as const;
+export type MessageDirection = (typeof DIRECTIONS)[number];
 
 export interface Decision {
   action: Action;
@@ -136,7 +144,7 @@ export interface MessageRecord {
   confidence: number | null;
   summary: string | null;
   keyInfo: KeyInfo;
-  action: Action;
+  action: StoredAction;
   decisionSource: DecisionSource;
   decisionReason: string;
   auth: AuthResult;
@@ -144,4 +152,68 @@ export interface MessageRecord {
   rawKey: string | null;
   digestedAt: string | null;
   senderRuleId: string | null;
+  direction?: MessageDirection;
+  threadId?: string;
+  inReplyTo?: string | null;
+  references?: string[];
+  cc?: MailAddress[];
+  bcc?: MailAddress[];
+  replyTo?: string | null;
+  snippet?: string | null;
+  hasAttachments?: boolean;
+  isRead?: boolean;
+  isStarred?: boolean;
+  archivedAt?: string | null;
+  snoozedUntil?: string | null;
+  updatedAt?: string;
+  deletedAt?: string | null;
+  syncSeq?: number;
+}
+
+export const API_SCOPES = [
+  "mail:read",
+  "mail:write",
+  "mail:send",
+  "policy:read",
+  "policy:write",
+  "admin",
+] as const;
+export type ApiScope = (typeof API_SCOPES)[number];
+
+export interface DraftAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface DraftRecord {
+  id: string;
+  threadId: string | null;
+  replyToMessageId: string | null;
+  forwardOfMessageId: string | null;
+  fromAddress: string | null;
+  fromName: string | null;
+  to: MailAddress[];
+  cc: MailAddress[];
+  bcc: MailAddress[];
+  subject: string;
+  textBody: string;
+  htmlBody: string | null;
+  attachments: DraftAttachment[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const DEVICE_PLATFORMS = ["ios", "macos", "android", "web", "webhook"] as const;
+export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
+
+export interface DeviceRecord {
+  id: string;
+  platform: DevicePlatform;
+  token: string;
+  label: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
 }

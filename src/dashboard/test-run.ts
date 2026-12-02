@@ -69,7 +69,7 @@ export async function runTest(
       receivedAt: record.receivedAt,
     },
     before: {
-      action: record.action,
+      action: record.action === "sent" ? "forward" : record.action,
       reason: record.decisionReason,
       category: record.category,
       confidence: record.confidence,
