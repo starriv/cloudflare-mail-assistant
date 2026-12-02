@@ -304,13 +304,20 @@ describe("handleDashboard", () => {
     });
     for (const p of [
       "/dashboard/messages",
+      "/dashboard/sent",
       "/dashboard/rules",
       "/dashboard/settings",
       "/dashboard/",
     ]) {
       expect((await handleDashboard(await authedRequest(p), deps))?.status).toBe(200);
     }
-    expect(seen).toEqual(["/dashboard/", "/dashboard/", "/dashboard/", "/dashboard/"]);
+    expect(seen).toEqual([
+      "/dashboard/",
+      "/dashboard/",
+      "/dashboard/",
+      "/dashboard/",
+      "/dashboard/",
+    ]);
   });
 });
 

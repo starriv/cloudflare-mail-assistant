@@ -707,9 +707,13 @@ export const SidebarMenuButton = React.forwardRef<HTMLElement, SidebarMenuButton
         rel={rel ?? (target === '_blank' ? 'noopener noreferrer' : undefined)}
         data-sidebar="menu-button"
         data-active={isActive ? 'true' : undefined}
+        aria-current={isActive ? 'page' : undefined}
         aria-label={collapsed ? fallbackLabel : ariaLabel}
         onClick={onClick}
-        className={cn(baseClass, 'no-underline')}
+        className={cn(
+          baseClass,
+          'no-underline forced-colors:aria-[current=page]:outline-2 forced-colors:aria-[current=page]:outline-offset-[-2px]',
+        )}
       >
         {inner}
       </a>

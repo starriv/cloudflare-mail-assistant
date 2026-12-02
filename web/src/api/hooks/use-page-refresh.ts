@@ -5,7 +5,7 @@ import { mailboxKeys } from "../domains/mailbox";
 import { messageKeys } from "../domains/messages";
 import { statsKeys } from "../domains/stats";
 
-/** 刷新按钮只在 overview 和 messages 页显示 */
+/** 刷新按钮在 overview、messages（收件箱）与 sent（发件箱）页显示 */
 export function usePageRefresh(page: Page) {
   const client = useQueryClient();
   const isFetchingOverview = useIsFetching({ queryKey: statsKeys.all }) > 0;

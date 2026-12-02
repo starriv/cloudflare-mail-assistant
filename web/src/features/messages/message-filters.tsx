@@ -1,15 +1,14 @@
-import { FileText, MagnifyingGlass, PencilSimpleLine, X } from "@phosphor-icons/react";
+import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import {
+  INBOUND_MAILBOX_VIEWS,
+  type InboundMailboxView,
   KEY_INFO_FIELDS,
   type KeyInfoField,
-  MAILBOX_VIEWS,
   type MailboxCounts,
-  type MailboxView,
 } from "@server/api/contract";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CountBadge } from "@/components/ui/count-badge";
 import { Input } from "@/components/ui/input";
@@ -23,13 +22,10 @@ const ALL_VALUE = "__all__";
 export interface MessageFiltersProps {
   filters: MailboxFilters;
   counts?: MailboxCounts | undefined;
-  draftCount?: number | undefined;
   onChange: (patch: Partial<MailboxViewState>, opts?: { replace?: boolean }) => void;
-  onCompose: () => void;
-  onOpenDrafts: () => void;
 }
 
-function viewBadgeCount(view: MailboxView, counts?: MailboxCounts): number {
+function viewBadgeCount(view: InboundMailboxView, counts?: MailboxCounts): number {
   if (!counts) return 0;
   switch (view) {
     case "focus":
@@ -45,14 +41,7 @@ function viewBadgeCount(view: MailboxView, counts?: MailboxCounts): number {
   }
 }
 
-export function MessageFilters({
-  filters,
-  counts,
-  draftCount = 0,
-  onChange,
-  onCompose,
-  onOpenDrafts,
-}: MessageFiltersProps) {
+export function MessageFilters({ filters, counts, onChange }: MessageFiltersProps) {
   const { t } = useTranslation();
   const [q, setQ] = useState(filters.q);
 
@@ -80,49 +69,34 @@ export function MessageFilters({
 
   return (
     <div className="flex flex-col gap-3.5">
-      {/* Top Bar: Smart Views + Compose / Drafts */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <nav aria-label={t("mailbox.viewsAria")} className="flex flex-wrap items-center gap-1.5">
-          {MAILBOX_VIEWS.map((v) => {
-            const active = filters.view === v;
-            const badge = viewBadgeCount(v, counts);
-            return (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={active}
-                // Sent mail is always read and the checkbox is hidden there, so a
-                // carried-over unreadOnly would leave the Sent list permanently empty.
-                onClick={() =>
-                  onChange(v === "sent" ? { view: v, unreadOnly: false } : { view: v })
-                }
-                className={cn(
-                  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-glaze-accent",
-                  PRESS_CLASS,
-                  active
-                    ? "bg-glaze-active-bg text-glaze-active-fg"
-                    : "bg-glaze-pill text-glaze-label hover:bg-glaze-line/70 hover:text-glaze-ink",
-                )}
-              >
-                <span>{t(`mailbox.views.${v}`)}</span>
-                {badge > 0 && <CountBadge count={badge} />}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onOpenDrafts}>
-            <FileText size={15} weight="duotone" aria-hidden="true" />
-            {t("mailbox.draftsBtn")}
-            {draftCount > 0 && <CountBadge count={draftCount} />}
-          </Button>
-          <Button type="button" variant="primary" size="sm" onClick={onCompose}>
-            <PencilSimpleLine size={15} weight="bold" aria-hidden="true" />
-            {t("mailbox.composeBtn")}
-          </Button>
-        </div>
-      </div>
+      {/* Inbound Smart Views */}
+      <nav
+        aria-label={t("mailbox.viewsAria")}
+        className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+      >
+        {INBOUND_MAILBOX_VIEWS.map((v) => {
+          const active = filters.view === v;
+          const badge = viewBadgeCount(v, counts);
+          return (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange({ view: v })}
+              className={cn(
+                "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-glaze-accent forced-colors:aria-[pressed=true]:outline-2",
+                PRESS_CLASS,
+                active
+                  ? "bg-glaze-active-bg text-glaze-active-fg"
+                  : "bg-glaze-pill text-glaze-label hover:bg-glaze-line/70 hover:text-glaze-ink",
+              )}
+            >
+              <span>{t(`mailbox.views.${v}`)}</span>
+              {badge > 0 && <CountBadge count={badge} />}
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Search & AI Filter Bar */}
       <search>
@@ -187,15 +161,13 @@ export function MessageFilters({
             />
           </div>
 
-          {filters.view !== "sent" && (
-            <div className="px-1.5">
-              <Checkbox
-                checked={filters.unreadOnly}
-                onCheckedChange={(checked) => onChange({ unreadOnly: Boolean(checked) })}
-                label={t("mailbox.unreadOnly")}
-              />
-            </div>
-          )}
+          <div className="px-1.5">
+            <Checkbox
+              checked={filters.unreadOnly}
+              onCheckedChange={(checked) => onChange({ unreadOnly: Boolean(checked) })}
+              label={t("mailbox.unreadOnly")}
+            />
+          </div>
         </form>
       </search>
     </div>

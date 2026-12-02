@@ -1,5 +1,9 @@
-import type { KeyInfoField, MailboxView } from "@server/api/contract";
-import { KEY_INFO_FIELDS, MAILBOX_VIEWS } from "@server/api/contract";
+import type { InboundMailboxView, KeyInfoField, OutboundMailboxView } from "@server/api/contract";
+import {
+  INBOUND_MAILBOX_VIEWS,
+  KEY_INFO_FIELDS,
+  OUTBOUND_MAILBOX_VIEWS,
+} from "@server/api/contract";
 import type { RangeKey } from "@server/dashboard/contract";
 import type { Action, Category } from "@server/domain/types";
 import { ACTIONS, CATEGORIES } from "@server/domain/types";
@@ -80,11 +84,12 @@ function subscribe(onChange: () => void): () => void {
 const getSearch = () => window.location.search;
 const getPath = () => window.location.pathname;
 
-export type Page = "overview" | "messages" | "rules" | "settings";
+export type Page = "overview" | "messages" | "sent" | "rules" | "settings";
 
 export const PAGE_PATH: Record<Page, string> = {
   overview: "/dashboard/",
   messages: "/dashboard/messages",
+  sent: "/dashboard/sent",
   rules: "/dashboard/rules",
   settings: "/dashboard/settings",
 };
@@ -92,6 +97,7 @@ export const PAGE_PATH: Record<Page, string> = {
 export function pageOf(pathname: string): Page {
   const p = pathname.replace(/\/+$/, "");
   if (p === "/dashboard/messages") return "messages";
+  if (p === "/dashboard/sent") return "sent";
   if (p === "/dashboard/rules") return "rules";
   if (p === "/dashboard/settings") return "settings";
   return "overview";
@@ -163,7 +169,7 @@ export function useViewState(): [
 }
 
 export interface MailboxViewState {
-  view: MailboxView;
+  view: InboundMailboxView;
   q: string;
   category: Category | "";
   hasKeyInfo: KeyInfoField | "";
@@ -175,9 +181,9 @@ export type MailboxFilters = Omit<MailboxViewState, "id">;
 
 export function parseMailboxState(search: string): MailboxViewState {
   const p = new URLSearchParams(search);
-  const rawView = oneOf(MAILBOX_VIEWS, p.get("view"));
+  const rawView = oneOf(INBOUND_MAILBOX_VIEWS, p.get("view"));
   const legacyAction = oneOf(ACTIONS, p.get("action"));
-  const mappedLegacy: MailboxView | "" =
+  const mappedLegacy: InboundMailboxView | "" =
     legacyAction === "forward"
       ? "focus"
       : legacyAction === "digest"
@@ -221,6 +227,64 @@ export function useMailboxState(): [
     (patch: Partial<MailboxViewState>, opts: { replace?: boolean } = {}) => {
       const next = { ...parseMailboxState(window.location.search), ...patch };
       const url = `${window.location.pathname}${serializeMailboxState(next)}`;
+      if (opts.replace) window.history.replaceState(null, "", url);
+      else window.history.pushState(null, "", url);
+      lastLocation = `${window.location.pathname}${window.location.search}`;
+      window.dispatchEvent(new Event(CHANGE));
+    },
+    [],
+  );
+  return [state, update];
+}
+
+export const OUTBOX_TABS = ["sent", "drafts"] as const;
+export type OutboxTab = (typeof OUTBOX_TABS)[number];
+
+export interface OutboxViewState {
+  tab: OutboxTab;
+  view: OutboundMailboxView;
+  q: string;
+  id: string;
+}
+
+export type OutboxFilters = Omit<OutboxViewState, "id" | "tab">;
+
+export function parseOutboxState(search: string): OutboxViewState {
+  const p = new URLSearchParams(search);
+  const tab = oneOf(OUTBOX_TABS, p.get("tab")) || "sent";
+  const view = oneOf(OUTBOUND_MAILBOX_VIEWS, p.get("view")) || "sent";
+  return {
+    tab,
+    view,
+    q: (p.get("q") ?? "").trim(),
+    id: p.get("id") ?? "",
+  };
+}
+
+export function serializeOutboxState(s: OutboxViewState): string {
+  const p = new URLSearchParams();
+  if (s.tab !== "sent") p.set("tab", s.tab);
+  if (s.view !== "sent") p.set("view", s.view);
+  if (s.q) p.set("q", s.q);
+  if (s.id) p.set("id", s.id);
+  const qs = p.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export function hasActiveOutboxFilters(f: OutboxFilters): boolean {
+  return Boolean(f.q);
+}
+
+export function useOutboxState(): [
+  OutboxViewState,
+  (patch: Partial<OutboxViewState>, opts?: { replace?: boolean }) => void,
+] {
+  const search = useSyncExternalStore(subscribe, getSearch);
+  const state = parseOutboxState(search);
+  const update = useCallback(
+    (patch: Partial<OutboxViewState>, opts: { replace?: boolean } = {}) => {
+      const next = { ...parseOutboxState(window.location.search), ...patch };
+      const url = `${window.location.pathname}${serializeOutboxState(next)}`;
       if (opts.replace) window.history.replaceState(null, "", url);
       else window.history.pushState(null, "", url);
       lastLocation = `${window.location.pathname}${window.location.search}`;

@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   hasActiveFilters,
   hasActiveMailboxFilters,
+  hasActiveOutboxFilters,
   pageOf,
   parseMailboxState,
+  parseOutboxState,
   parseViewState,
   serializeMailboxState,
+  serializeOutboxState,
   serializeViewState,
 } from "./url-state";
 
@@ -34,15 +37,17 @@ describe("URL 状态", () => {
     expect(hasActiveFilters(parseViewState("?escalated=1"))).toBe(true);
   });
 
-  it("解析独立页面路由", () => {
+  it("解析独立页面路由（含收件箱与发件箱分离）", () => {
     expect(pageOf("/dashboard/")).toBe("overview");
     expect(pageOf("/dashboard/messages")).toBe("messages");
     expect(pageOf("/dashboard/messages/")).toBe("messages");
+    expect(pageOf("/dashboard/sent")).toBe("sent");
+    expect(pageOf("/dashboard/sent/")).toBe("sent");
     expect(pageOf("/dashboard/rules")).toBe("rules");
     expect(pageOf("/dashboard/settings")).toBe("settings");
   });
 
-  it("解析与序列化 AI 邮箱视图参数并兼容旧版 action 跳转", () => {
+  it("解析与序列化收件箱视图参数并排除 sent 视图", () => {
     expect(parseMailboxState("?action=quarantine&unreadOnly=1")).toEqual({
       view: "quarantine",
       q: "",
@@ -51,8 +56,29 @@ describe("URL 状态", () => {
       unreadOnly: true,
       id: "",
     });
+    expect(parseMailboxState("?view=sent").view).toBe("focus");
     const s = parseMailboxState("?view=snoozed&hasKeyInfo=verificationCode&q=otp&id=m1");
     expect(hasActiveMailboxFilters(s)).toBe(true);
     expect(serializeMailboxState(s)).toBe("?view=snoozed&q=otp&hasKeyInfo=verificationCode&id=m1");
+  });
+
+  it("解析与序列化发件箱（已发送 / 草稿箱）参数", () => {
+    expect(parseOutboxState("")).toEqual({
+      tab: "sent",
+      view: "sent",
+      q: "",
+      id: "",
+    });
+    expect(serializeOutboxState(parseOutboxState(""))).toBe("");
+
+    const s = parseOutboxState("?tab=drafts&view=archived&q=alice&id=out-1");
+    expect(s).toEqual({
+      tab: "drafts",
+      view: "archived",
+      q: "alice",
+      id: "out-1",
+    });
+    expect(hasActiveOutboxFilters(s)).toBe(true);
+    expect(serializeOutboxState(s)).toBe("?tab=drafts&view=archived&q=alice&id=out-1");
   });
 });

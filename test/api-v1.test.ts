@@ -662,6 +662,17 @@ describe("External App API (/api/v1) & Architecture Hardening", () => {
     expect(mailer.sent).toHaveLength(1);
     expect(mailer.sent[0]?.headers).toBeUndefined();
     expect(sentData.message.messageId).toBe("<cf-sent-1@mydomain.com>");
+
+    // 验证 direction=inbound 与 direction=outbound 查询严格隔离
+    const inboundAll = (await (
+      await app.call("/api/v1/messages?view=all&direction=inbound")
+    )?.json()) as { items: { id: string }[] };
+    expect(inboundAll.items.some((m) => m.id === sentData.message.id)).toBe(false);
+
+    const outboundSent = (await (
+      await app.call("/api/v1/messages?view=sent&direction=outbound")
+    )?.json()) as { items: { id: string }[] };
+    expect(outboundSent.items.map((m) => m.id)).toContain(sentData.message.id);
     // 临时草稿附件已从 R2 自动清理
     expect(r2.objects.has(`draft-attachments/${att.id}`)).toBe(false);
 

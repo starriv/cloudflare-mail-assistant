@@ -1,4 +1,4 @@
-import { ArrowsClockwise } from "@phosphor-icons/react";
+import { ArrowsClockwise, PencilSimpleLine } from "@phosphor-icons/react";
 import type { RangeKey } from "@server/dashboard/contract";
 import { cn } from "cn";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useCompose } from "@/features/messages/compose-context";
 import { type Page, useViewState } from "@/lib/url-state";
 import { LanguageSwitcher } from "./language-switcher";
 import { ThemeToggle } from "./theme-toggle";
@@ -15,10 +16,11 @@ import { UserMenu } from "./user-menu";
 export function Header({ page }: { page: Page }) {
   const { t } = useTranslation();
   const [view, setView] = useViewState();
-  // The messages page uses mailbox URL state (view/filters), not the overview range:
+  const { openCompose } = useCompose();
+  // The messages/sent pages use mailbox URL state (view/filters), not the overview range:
   // showing the range there would do nothing and rewrite the URL, dropping its filters.
   const showRangeControl = page === "overview";
-  const showRefresh = page === "overview" || page === "messages";
+  const showRefresh = page === "overview" || page === "messages" || page === "sent";
   const { isRefreshing: fetching, refresh } = usePageRefresh(page);
 
   const rangeOptions: SegmentedOption<RangeKey>[] = [
@@ -37,6 +39,16 @@ export function Header({ page }: { page: Page }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="primary"
+          size="icon"
+          aria-label={t("mailbox.composeBtn")}
+          onClick={() => openCompose({})}
+          className="h-9 w-9 md:hidden"
+        >
+          <PencilSimpleLine size={16} weight="bold" aria-hidden="true" />
+        </Button>
         {showRefresh && (
           <>
             {showRangeControl && (

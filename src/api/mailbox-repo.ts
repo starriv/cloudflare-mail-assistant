@@ -7,7 +7,13 @@ import {
   softDeleteMessages,
 } from "../adapters/d1-store";
 import { encodeCursor } from "../dashboard/query";
-import type { Action, Category, Importance, MessageRecord } from "../domain/types";
+import type {
+  Action,
+  Category,
+  Importance,
+  MessageDirection,
+  MessageRecord,
+} from "../domain/types";
 import {
   BATCH_OPS,
   type BatchOp,
@@ -30,6 +36,7 @@ export {
 
 export interface V1MessageQuery {
   view: MailboxView;
+  direction?: MessageDirection;
   category?: Category;
   importance?: Importance;
   unreadOnly?: boolean;
@@ -124,7 +131,7 @@ export class D1MailboxRepository implements MailboxRepository {
         binds.push(nowIso);
         break;
       case "sent":
-        where.push("direction = 'outbound'");
+        where.push("direction = 'outbound'", "archived_at IS NULL");
         break;
       case "starred":
         where.push("is_starred = 1");
@@ -136,6 +143,10 @@ export class D1MailboxRepository implements MailboxRepository {
         break;
     }
 
+    if (query.direction) {
+      where.push("direction = ?");
+      binds.push(query.direction);
+    }
     if (query.category) {
       where.push("category = ?");
       binds.push(query.category);
@@ -144,8 +155,8 @@ export class D1MailboxRepository implements MailboxRepository {
       where.push("importance = ?");
       binds.push(query.importance);
     }
-    // 已发送邮件保存时即为已读，未读过滤对 sent 视图无意义
-    if (query.unreadOnly && query.view !== "sent") {
+    // 已发送邮件保存时即为已读，未读过滤对 outbound / sent 视图无意义
+    if (query.unreadOnly && query.view !== "sent" && query.direction !== "outbound") {
       where.push("is_read = 0");
     }
     if (query.hasKeyInfo) {
@@ -158,9 +169,9 @@ export class D1MailboxRepository implements MailboxRepository {
     if (query.q) {
       const like = `%${query.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       where.push(
-        `(subject LIKE ? ESCAPE '\\' OR from_address LIKE ? ESCAPE '\\' OR from_name LIKE ? ESCAPE '\\' OR to_address LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR snippet LIKE ? ESCAPE '\\')`,
+        `(subject LIKE ? ESCAPE '\\' OR from_address LIKE ? ESCAPE '\\' OR from_name LIKE ? ESCAPE '\\' OR to_address LIKE ? ESCAPE '\\' OR cc LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR snippet LIKE ? ESCAPE '\\')`,
       );
-      binds.push(like, like, like, like, like, like);
+      binds.push(like, like, like, like, like, like, like);
     }
     if (query.cursor) {
       where.push("(received_at < ? OR (received_at = ? AND id < ?))");

@@ -1,7 +1,9 @@
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
-import { EnvelopeSimple, Funnel, GearSix, SquaresFour } from "@phosphor-icons/react";
+import { Funnel, GearSix, PaperPlaneTilt, SquaresFour, Tray } from "@phosphor-icons/react";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useDrafts, useMailboxCounts } from "@/api";
+import { CountBadge } from "@/components/ui/count-badge";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -18,7 +20,8 @@ export const NAV_ITEMS: {
   icon: PhosphorIcon;
 }[] = [
   { page: "overview", icon: SquaresFour },
-  { page: "messages", icon: EnvelopeSimple },
+  { page: "messages", icon: Tray },
+  { page: "sent", icon: PaperPlaneTilt },
   { page: "rules", icon: Funnel },
   { page: "settings", icon: GearSix },
 ];
@@ -35,6 +38,11 @@ function onNav(e: MouseEvent<HTMLElement>, to: string, after?: () => void) {
 export function NavList({ current }: { current: Page }) {
   const { t } = useTranslation();
   const { setOpenMobile } = useSidebar();
+  const counts = useMailboxCounts();
+  const drafts = useDrafts();
+  const inboxBadge = counts.data?.focusUnread ?? 0;
+  const outboxBadge = drafts.data?.items.length ?? 0;
+
   return (
     <SidebarGroup>
       <SidebarGroupLabel>{t("nav.group")}</SidebarGroupLabel>
@@ -43,6 +51,7 @@ export function NavList({ current }: { current: Page }) {
           {NAV_ITEMS.map(({ page, icon: Icon }) => {
             const active = page === current;
             const label = t(`nav.${page}`);
+            const badgeCount = page === "messages" ? inboxBadge : page === "sent" ? outboxBadge : 0;
             return (
               <SidebarMenuItem key={page}>
                 <SidebarMenuButton
@@ -51,6 +60,7 @@ export function NavList({ current }: { current: Page }) {
                   size="lg"
                   tooltip={label}
                   icon={<Icon size={18} weight={active ? "fill" : "duotone"} />}
+                  trailing={badgeCount > 0 ? <CountBadge count={badgeCount} /> : undefined}
                   onClick={(e) => onNav(e, PAGE_PATH[page], () => setOpenMobile(false))}
                 >
                   {label}

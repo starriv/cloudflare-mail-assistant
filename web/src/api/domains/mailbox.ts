@@ -1,10 +1,19 @@
 import type {
   BatchOp,
+  KeyInfoField,
   MailboxCounts,
+  MailboxView,
   V1MessageDetailDto,
   V1MessageSummaryDto,
 } from "@server/api/contract";
-import type { Action, DraftAttachment, DraftRecord, MailAddress } from "@server/domain/types";
+import type {
+  Action,
+  Category,
+  DraftAttachment,
+  DraftRecord,
+  MailAddress,
+  MessageDirection,
+} from "@server/domain/types";
 import type { SenderRule } from "@server/policy/schema";
 import {
   infiniteQueryOptions,
@@ -15,11 +24,19 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { MailboxFilters } from "@/lib/url-state";
 import { http } from "../core/http";
 import { messageKeys } from "./messages";
 import { policyKeys } from "./policy";
 import { statsKeys } from "./stats";
+
+export interface MailboxListParams {
+  view: MailboxView;
+  direction?: MessageDirection;
+  q?: string;
+  category?: Category | "";
+  hasKeyInfo?: KeyInfoField | "";
+  unreadOnly?: boolean;
+}
 
 export interface MailboxMessagesResponse {
   items: V1MessageSummaryDto[];
@@ -118,10 +135,11 @@ export interface SendMailPayload {
 export const mailboxApi = {
   counts: (signal?: AbortSignal) => http.get<MailboxCounts>("/mailbox/counts", { signal }),
 
-  list: (filters: MailboxFilters, cursor: string | null, signal?: AbortSignal) =>
+  list: (filters: MailboxListParams, cursor: string | null, signal?: AbortSignal) =>
     http.get<MailboxMessagesResponse>("/mailbox/messages", {
       params: {
         view: filters.view,
+        direction: filters.direction || undefined,
         q: filters.q || undefined,
         category: filters.category || undefined,
         hasKeyInfo: filters.hasKeyInfo || undefined,
@@ -211,7 +229,7 @@ export const mailboxKeys = {
   all: ["mailbox"] as const,
   counts: () => [...mailboxKeys.all, "counts"] as const,
   lists: () => [...mailboxKeys.all, "list"] as const,
-  list: (filters: MailboxFilters) => [...mailboxKeys.lists(), filters] as const,
+  list: (filters: MailboxListParams) => [...mailboxKeys.lists(), filters] as const,
   details: () => [...mailboxKeys.all, "detail"] as const,
   detail: (id: string) => [...mailboxKeys.details(), id] as const,
   bodies: () => [...mailboxKeys.all, "body"] as const,
@@ -229,7 +247,7 @@ export function useMailboxCounts(enabled = true) {
   });
 }
 
-export function useMailboxMessages(filters: MailboxFilters, enabled = true) {
+export function useMailboxMessages(filters: MailboxListParams, enabled = true) {
   return useInfiniteQuery({
     ...infiniteQueryOptions({
       queryKey: mailboxKeys.list(filters),

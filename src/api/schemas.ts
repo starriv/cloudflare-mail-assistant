@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { ACTIONS, API_SCOPES, CATEGORIES, DEVICE_PLATFORMS, IMPORTANCE } from "../domain/types";
+import {
+  ACTIONS,
+  API_SCOPES,
+  CATEGORIES,
+  DEVICE_PLATFORMS,
+  DIRECTIONS,
+  IMPORTANCE,
+} from "../domain/types";
 import { BATCH_OPS, KEY_INFO_FIELDS, MAILBOX_VIEWS, type V1MessageQuery } from "./mailbox-repo";
 
 const UUID_LIKE = /^[0-9a-f-]{8,64}$/i;
@@ -11,6 +18,7 @@ export const MailAddressSchema = z.object({
 
 const V1MessageQuerySchema = z.object({
   view: z.enum(MAILBOX_VIEWS).catch("focus"),
+  direction: z.enum(DIRECTIONS).optional().catch(undefined),
   category: z.enum(CATEGORIES).optional().catch(undefined),
   importance: z.enum(IMPORTANCE).optional().catch(undefined),
   unreadOnly: z
@@ -45,6 +53,7 @@ const V1MessageQuerySchema = z.object({
 export function parseV1MessageQuery(params: URLSearchParams): V1MessageQuery {
   const q = V1MessageQuerySchema.parse(Object.fromEntries(params.entries()));
   const out: V1MessageQuery = { view: q.view, limit: q.limit };
+  if (q.direction) out.direction = q.direction;
   if (q.category) out.category = q.category;
   if (q.importance) out.importance = q.importance;
   if (q.unreadOnly) out.unreadOnly = q.unreadOnly;

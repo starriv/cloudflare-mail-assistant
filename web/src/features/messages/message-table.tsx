@@ -91,12 +91,10 @@ export function MessageTable({
       <TableBody>
         {items.map((m) => {
           const subject = m.subject || t("common.noSubject");
-          const counterparty =
-            m.direction === "outbound" ? t("mailbox.toPrefix", { to: m.toAddress }) : senderOf(m);
-          const dmarcFailed =
-            m.direction === "inbound" && (m.dmarc === "fail" || m.dmarc === "softfail");
+          const counterparty = senderOf(m);
+          const dmarcFailed = m.dmarc === "fail" || m.dmarc === "softfail";
           const checked = checkedIds.has(m.id);
-          const unread = m.direction === "inbound" && !m.isRead;
+          const unread = !m.isRead;
           const preview = m.summary || m.snippet;
 
           const chips: [string, string | undefined][] = [
@@ -176,11 +174,6 @@ export function MessageTable({
                       aria-hidden="true"
                     />
                   )}
-                  {m.direction === "outbound" && (
-                    <HueTag hue="mint" size="xs" className="shrink-0">
-                      {t("mailbox.sentBadge")}
-                    </HueTag>
-                  )}
                   {m.escalated && (
                     <HueTag hue="periwinkle" tone="neutral" size="xs" className="shrink-0">
                       {t("messages.reviewedBadge")}
@@ -232,9 +225,7 @@ export function MessageTable({
                   </HueTag>
                 ) : (
                   <span className="text-[12.5px] text-glaze-subtle">
-                    {m.direction === "outbound"
-                      ? t("domain.actions.sent")
-                      : t("domain.categories.unclassified")}
+                    {t("domain.categories.unclassified")}
                   </span>
                 )}
               </TableCell>

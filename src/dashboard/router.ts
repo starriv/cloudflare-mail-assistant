@@ -39,7 +39,13 @@ export interface DashboardDeps {
 
 const BASE = "/dashboard";
 
-const APP_PAGES = new Set([`${BASE}/`, `${BASE}/messages`, `${BASE}/rules`, `${BASE}/settings`]);
+const APP_PAGES = new Set([
+  `${BASE}/`,
+  `${BASE}/messages`,
+  `${BASE}/sent`,
+  `${BASE}/rules`,
+  `${BASE}/settings`,
+]);
 
 const HASHED_ASSET = /^\/dashboard\/assets\/[^/]+-[\w-]{8,}\.(?:js|css|woff2?|svg|png)$/;
 

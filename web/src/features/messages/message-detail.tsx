@@ -173,7 +173,13 @@ export function MessageDetail({
         side="right"
         className="sm:w-[min(560px,calc(100vw-24px))]"
         title={title}
-        description={query.data ? senderOf(query.data) : undefined}
+        description={
+          query.data
+            ? query.data.direction === "outbound"
+              ? t("mailbox.toPrefix", { to: query.data.toAddress })
+              : senderOf(query.data)
+            : undefined
+        }
         footer={
           query.data ? (
             <div className="flex w-full items-center gap-2.5">
@@ -311,7 +317,7 @@ function DetailActionToolbar({ m, onReply }: { m: V1MessageDetailDto; onReply: (
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="primary" size="sm" onClick={onReply}>
         <ArrowBendUpLeft size={14} weight="bold" aria-hidden="true" />
-        {t("mailbox.compose.replyTitle")}
+        {m.direction === "outbound" ? t("outbox.followUpBtn") : t("mailbox.compose.replyTitle")}
       </Button>
 
       <Button
@@ -355,15 +361,17 @@ function DetailActionToolbar({ m, onReply }: { m: V1MessageDetailDto; onReply: (
         {m.archivedAt ? t("mailbox.unarchive") : t("mailbox.archive")}
       </Button>
 
-      <Menu
-        items={snoozeItems}
-        trigger={
-          <Button type="button" variant="secondary" size="sm">
-            <Clock size={14} weight="bold" aria-hidden="true" />
-            {t("mailbox.snooze.label")}
-          </Button>
-        }
-      />
+      {m.direction === "inbound" && (
+        <Menu
+          items={snoozeItems}
+          trigger={
+            <Button type="button" variant="secondary" size="sm">
+              <Clock size={14} weight="bold" aria-hidden="true" />
+              {t("mailbox.snooze.label")}
+            </Button>
+          }
+        />
+      )}
     </div>
   );
 }
@@ -498,11 +506,14 @@ function DetailBody({
       {/* AI Triage Correction */}
       {m.direction === "inbound" && <FeedbackSection m={m} />}
 
-      <Section title={t("messages.detail.decision")}>
-        <div className="rounded-inner bg-glaze-soft px-4 py-3 text-[13.5px] text-glaze-ink">
-          <span className="font-semibold">{storedActionLabel(m.action)}</span> · {m.decisionReason}
-        </div>
-      </Section>
+      {m.direction === "inbound" && (
+        <Section title={t("messages.detail.decision")}>
+          <div className="rounded-inner bg-glaze-soft px-4 py-3 text-[13.5px] text-glaze-ink">
+            <span className="font-semibold">{storedActionLabel(m.action)}</span> ·{" "}
+            {m.decisionReason}
+          </div>
+        </Section>
+      )}
 
       {m.direction === "inbound" && (
         <Section title={t("messages.detail.trace")}>
@@ -556,7 +567,17 @@ function DetailBody({
           <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">{senderOf(m)}</dd>
           <dt className="font-medium text-glaze-muted">{t("messages.detail.to")}</dt>
           <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">{m.toAddress}</dd>
-          <dt className="font-medium text-glaze-muted">{t("messages.detail.receivedAt")}</dt>
+          {m.cc.length > 0 && (
+            <>
+              <dt className="font-medium text-glaze-muted">{t("mailbox.compose.ccLabel")}</dt>
+              <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">
+                {m.cc.map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(", ")}
+              </dd>
+            </>
+          )}
+          <dt className="font-medium text-glaze-muted">
+            {m.direction === "outbound" ? t("outbox.sentAtLabel") : t("messages.detail.receivedAt")}
+          </dt>
           <dd className="m-0 font-glaze-mono text-glaze-ink">{fmt.full(m.receivedAt)}</dd>
           {m.direction === "inbound" && (
             <>

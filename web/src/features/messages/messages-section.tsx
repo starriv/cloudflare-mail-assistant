@@ -3,13 +3,7 @@ import type { BatchOp } from "@server/api/contract";
 import { cn } from "cn";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  useBatchMessages,
-  useDrafts,
-  useMailboxCounts,
-  useMailboxMessages,
-  usePatchMessage,
-} from "@/api";
+import { useBatchMessages, useMailboxCounts, useMailboxMessages, usePatchMessage } from "@/api";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -28,8 +22,6 @@ export interface MessagesSectionProps {
   selectedId?: string;
   onChange: (patch: Partial<MailboxViewState>, opts?: { replace?: boolean }) => void;
   onOpen: (id: string) => void;
-  onCompose: () => void;
-  onOpenDrafts: () => void;
   onDeleted?: (ids: string[]) => void;
 }
 
@@ -38,15 +30,12 @@ export function MessagesSection({
   selectedId,
   onChange,
   onOpen,
-  onCompose,
-  onOpenDrafts,
   onDeleted,
 }: MessagesSectionProps) {
   const { t } = useTranslation();
   const toast = useToast();
-  const query = useMailboxMessages(filters);
+  const query = useMailboxMessages({ ...filters, direction: "inbound" });
   const countsQuery = useMailboxCounts();
-  const draftsQuery = useDrafts();
   const batch = useBatchMessages();
   const patch = usePatchMessage();
 
@@ -140,14 +129,7 @@ export function MessagesSection({
 
   return (
     <Tile size="f" tone="white" className="flex flex-col gap-4">
-      <MessageFilters
-        filters={filters}
-        counts={countsQuery.data}
-        draftCount={draftsQuery.data?.items.length ?? 0}
-        onChange={onChange}
-        onCompose={onCompose}
-        onOpenDrafts={onOpenDrafts}
-      />
+      <MessageFilters filters={filters} counts={countsQuery.data} onChange={onChange} />
 
       {visibleChecked.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-inner bg-glaze-active-bg px-4 py-2.5">

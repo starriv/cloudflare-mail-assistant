@@ -15,6 +15,20 @@ export const MAILBOX_VIEWS = [
 ] as const;
 export type MailboxView = (typeof MAILBOX_VIEWS)[number];
 
+export const INBOUND_MAILBOX_VIEWS = [
+  "focus",
+  "digest",
+  "snoozed",
+  "starred",
+  "archived",
+  "quarantine",
+  "all",
+] as const;
+export type InboundMailboxView = (typeof INBOUND_MAILBOX_VIEWS)[number];
+
+export const OUTBOUND_MAILBOX_VIEWS = ["sent", "starred", "archived", "all"] as const;
+export type OutboundMailboxView = (typeof OUTBOUND_MAILBOX_VIEWS)[number];
+
 export const KEY_INFO_FIELDS = [
   "verificationCode",
   "amount",
