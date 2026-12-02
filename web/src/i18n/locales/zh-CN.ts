@@ -6,11 +6,12 @@ export const zhCN = {
     accessTooltip: "Cloudflare Access 保护中",
   },
   nav: {
-    group: "工作台",
+    group: "邮箱",
+    configGroup: "配置",
     overview: "总览",
     messages: "收件箱",
     sent: "发件箱",
-    rules: "分流规则",
+    rules: "AI 处理",
     settings: "系统设置",
   },
   header: {
@@ -198,8 +199,8 @@ export const zhCN = {
     leaveBtn: "放弃并离开",
   },
   rules: {
-    loading: "正在读取分流规则…",
-    loadFailed: "读取分流规则失败",
+    loading: "正在读取 AI 处理配置…",
+    loadFailed: "读取 AI 处理配置失败",
     dryRun: "历史试跑",
     tabsAria: "规则分区",
     tabSenders: "黑白名单与规则",

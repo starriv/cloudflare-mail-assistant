@@ -8,11 +8,12 @@ export const zhTW: TranslationDict = {
     accessTooltip: "Cloudflare Access 保護中",
   },
   nav: {
-    group: "工作台",
+    group: "信箱",
+    configGroup: "設定",
     overview: "總覽",
     messages: "收件匣",
     sent: "寄件匣",
-    rules: "分流規則",
+    rules: "AI 處理",
     settings: "系統設定",
   },
   header: {
@@ -200,8 +201,8 @@ export const zhTW: TranslationDict = {
     leaveBtn: "捨棄並離開",
   },
   rules: {
-    loading: "正在讀取分流規則…",
-    loadFailed: "讀取分流規則失敗",
+    loading: "正在讀取 AI 處理設定…",
+    loadFailed: "讀取 AI 處理設定失敗",
     dryRun: "歷史試跑",
     tabsAria: "規則分區",
     tabSenders: "黑白名單與規則",

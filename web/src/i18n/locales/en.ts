@@ -8,11 +8,12 @@ export const en: TranslationDict = {
     accessTooltip: "Protected by Cloudflare Access",
   },
   nav: {
-    group: "Workspace",
+    group: "Mailbox",
+    configGroup: "Configuration",
     overview: "Overview",
     messages: "Inbox",
     sent: "Outbox",
-    rules: "Routing Rules",
+    rules: "AI Triage",
     settings: "Settings",
   },
   header: {
@@ -200,8 +201,8 @@ export const en: TranslationDict = {
     leaveBtn: "Discard & Leave",
   },
   rules: {
-    loading: "Loading routing rules...",
-    loadFailed: "Failed to load rules",
+    loading: "Loading AI triage settings...",
+    loadFailed: "Failed to load AI triage settings",
     dryRun: "Dry Run",
     tabsAria: "Rule sections",
     tabSenders: "Sender Rules",

@@ -1,5 +1,5 @@
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
-import { Funnel, GearSix, PaperPlaneTilt, SquaresFour, Tray } from "@phosphor-icons/react";
+import { GearSix, PaperPlaneTilt, Sparkle, SquaresFour, Tray } from "@phosphor-icons/react";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useDrafts, useMailboxCounts } from "@/api";
@@ -15,16 +15,23 @@ import {
 } from "@/components/ui/sidebar";
 import { navigate, PAGE_PATH, type Page } from "@/lib/url-state";
 
-export const NAV_ITEMS: {
+interface NavItem {
   page: Page;
   icon: PhosphorIcon;
-}[] = [
+}
+
+export const MAILBOX_NAV_ITEMS: NavItem[] = [
   { page: "overview", icon: SquaresFour },
   { page: "messages", icon: Tray },
   { page: "sent", icon: PaperPlaneTilt },
-  { page: "rules", icon: Funnel },
+];
+
+export const CONFIG_NAV_ITEMS: NavItem[] = [
+  { page: "rules", icon: Sparkle },
   { page: "settings", icon: GearSix },
 ];
+
+export const NAV_ITEMS: NavItem[] = [...MAILBOX_NAV_ITEMS, ...CONFIG_NAV_ITEMS];
 
 function onNav(e: MouseEvent<HTMLElement>, to: string, after?: () => void) {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
@@ -43,33 +50,43 @@ export function NavList({ current }: { current: Page }) {
   const inboxBadge = counts.data?.focusUnread ?? 0;
   const outboxBadge = drafts.data?.items.length ?? 0;
 
+  function renderItems(items: NavItem[]) {
+    return items.map(({ page, icon: Icon }) => {
+      const active = page === current;
+      const label = t(`nav.${page}`);
+      const badgeCount = page === "messages" ? inboxBadge : page === "sent" ? outboxBadge : 0;
+      return (
+        <SidebarMenuItem key={page}>
+          <SidebarMenuButton
+            href={PAGE_PATH[page]}
+            isActive={active}
+            size="lg"
+            icon={<Icon size={18} weight={active ? "fill" : "duotone"} />}
+            trailing={badgeCount > 0 ? <CountBadge count={badgeCount} /> : undefined}
+            onClick={(e) => onNav(e, PAGE_PATH[page], () => setOpenMobile(false))}
+          >
+            {label}
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      );
+    });
+  }
+
   return (
-    <SidebarGroup>
-      <SidebarGroupLabel>{t("nav.group")}</SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu>
-          {NAV_ITEMS.map(({ page, icon: Icon }) => {
-            const active = page === current;
-            const label = t(`nav.${page}`);
-            const badgeCount = page === "messages" ? inboxBadge : page === "sent" ? outboxBadge : 0;
-            return (
-              <SidebarMenuItem key={page}>
-                <SidebarMenuButton
-                  href={PAGE_PATH[page]}
-                  isActive={active}
-                  size="lg"
-                  tooltip={label}
-                  icon={<Icon size={18} weight={active ? "fill" : "duotone"} />}
-                  trailing={badgeCount > 0 ? <CountBadge count={badgeCount} /> : undefined}
-                  onClick={(e) => onNav(e, PAGE_PATH[page], () => setOpenMobile(false))}
-                >
-                  {label}
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            );
-          })}
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
+    <>
+      <SidebarGroup>
+        <SidebarGroupLabel>{t("nav.group")}</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>{renderItems(MAILBOX_NAV_ITEMS)}</SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+
+      <SidebarGroup>
+        <SidebarGroupLabel>{t("nav.configGroup")}</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>{renderItems(CONFIG_NAV_ITEMS)}</SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </>
   );
 }
