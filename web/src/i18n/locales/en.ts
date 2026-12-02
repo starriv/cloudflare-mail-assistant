@@ -2,8 +2,8 @@ import type { TranslationDict } from "./zh-CN";
 
 export const en: TranslationDict = {
   brand: {
-    name: "Mail Assistant",
-    subtitle: "Cloudflare Email AI",
+    name: "Cloudflare Mail",
+    subtitle: "AI Inbox",
     accessProtected: "Protected by Access",
     accessTooltip: "Protected by Cloudflare Access",
   },

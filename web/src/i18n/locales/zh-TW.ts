@@ -2,8 +2,8 @@ import type { TranslationDict } from "./zh-CN";
 
 export const zhTW: TranslationDict = {
   brand: {
-    name: "郵件助手",
-    subtitle: "Mail Assistant",
+    name: "Cloudflare Mail",
+    subtitle: "AI 信箱",
     accessProtected: "Access 零信任保護中",
     accessTooltip: "Cloudflare Access 保護中",
   },

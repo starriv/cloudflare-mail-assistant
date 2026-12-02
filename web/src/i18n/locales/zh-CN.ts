@@ -1,7 +1,7 @@
 export const zhCN = {
   brand: {
-    name: "邮件助手",
-    subtitle: "Mail Assistant",
+    name: "Cloudflare Mail",
+    subtitle: "AI 邮箱",
     accessProtected: "Access 零信任保护中",
     accessTooltip: "Cloudflare Access 保护中",
   },
