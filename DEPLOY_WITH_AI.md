@@ -37,7 +37,8 @@ Before running commands, keep these hard codebase invariants in mind:
   - `scheduled(controller, env, ctx)`: Triggered daily (`0 0 * * *` UTC by default) to send a categorized digest email and clean up expired metadata/digest entries according to `RETENTION_DAYS`.
   - `fetch(request, env, ctx)`:
     - `GET /health` → public health check returning `{"ok":true}`.
-    - `/dashboard` & `/api/*` → Multilingual React Web Dashboard (`web/` built into `public/dashboard`, served via `ASSETS` with `run_worker_first: true`). **Fail-closed security**: every `/dashboard` and `/api/*` request validates Cloudflare Access JWT headers (`Cf-Access-Jwt-Assertion`) against `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`. If either variable is empty, `/dashboard` intentionally returns HTTP `503` (never exposed unauthenticated).
+    - `/api/v1/*` → External AI-native Mailbox App API, protected strictly by device-bound `Bearer` tokens + `MAIL-SIG-V1` P-256 ECDSA request signing (do **not** place `/api/v1*` behind Cloudflare Access edge redirects).
+    - `/dashboard` & `/dashboard/api/*` → Multilingual React Web Dashboard (`web/` built into `public/dashboard`, served via `ASSETS` with `run_worker_first: true`), including `/dashboard/api/tokens` for issuing/revoking App API tokens. **Fail-closed security**: every `/dashboard*` request validates Cloudflare Access JWT headers (`Cf-Access-Jwt-Assertion`) against `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`. If either variable is empty, `/dashboard` intentionally returns HTTP `503` (never exposed unauthenticated).
 - **Strict Startup Validation (`src/config.ts`)**:
   - `DESTINATION_ADDRESS` and `SENDER_ADDRESS` are validated with `z.email()` on every Worker invocation. Invalid values throw immediately.
 
@@ -119,10 +120,10 @@ Check `npx wrangler r2 bucket list`. If `mail-assistant-raw` does not exist yet:
 npx wrangler r2 bucket create mail-assistant-raw
 ```
 
-Configure the lifecycle rule matching `RETENTION_DAYS` (default `30` days) so archived `.eml` files expire automatically:
+Do **not** add a bucket-wide lifecycle rule. The daily `scheduled` job deletes expired `.eml` files and orphaned uploads itself according to `RETENTION_DAYS`, while keeping starred messages, sent messages and attachments referenced by drafts. A bucket-wide expiry would delete those too. If an older deployment already has the `expire-raw` rule, remove it:
 
 ```bash
-npx wrangler r2 bucket lifecycle add mail-assistant-raw expire-raw --expire-days 30 -y
+npx wrangler r2 bucket lifecycle remove mail-assistant-raw --name expire-raw
 ```
 
 #### Step 4.4: Populate `vars` (and Optional Secrets) in `wrangler.local.jsonc`
@@ -175,7 +176,7 @@ Cloudflare requires domain email routing rules and destination verification to b
 
 - **Enable Web Dashboard with Cloudflare Access**:
   1. Open **Cloudflare Zero Trust → Access → Applications → Add an application → Self-hosted**.
-  2. Protect your Worker domain path (e.g. `mail-assistant.<subdomain>.workers.dev/dashboard` AND `/api` — easiest is protecting the whole Worker hostname or custom subdomain `mail.yourdomain.com` while leaving `/health` optional, or protecting the entire hostname).
+  2. Protect **only** the `/dashboard` path (e.g. `mail.yourdomain.com/dashboard` — Cloudflare Access covers `/dashboard` and `/dashboard/*` including `/dashboard/api/*`, while leaving `/api/v1/*` reachable for signed App Bearer requests).
   3. Add an **Allow** policy with **Emails** = the user's email.
   4. Copy **Team Domain** (`https://<team>.cloudflareaccess.com`) into `ACCESS_TEAM_DOMAIN` and **Application Audience (AUD) Tag** into `ACCESS_AUD` in `wrangler.local.jsonc`, set `DASHBOARD_URL`, and re-run `npm run deploy:local`.
 - **Enable Telegram Bot Notifications**:
@@ -187,10 +188,10 @@ Cloudflare requires domain email routing rules and destination verification to b
 
 ### 6. Troubleshooting Reference for Agents
 
-| Symptom / Error                                                   | Root Cause                                                                | Resolution                                                                                                                                        |
-| :---------------------------------------------------------------- | :------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Invalid environment configuration` in Worker logs                | `DESTINATION_ADDRESS` or `SENDER_ADDRESS` is empty or not a valid email   | Fix `vars` in `wrangler.local.jsonc` and run `npm run deploy:local`.                                                                              |
-| `destination address is not verified` when sending summary/digest | `DESTINATION_ADDRESS` has not clicked Cloudflare's verification email     | Have user verify `DESTINATION_ADDRESS` under **Email Routing → Destination addresses**. (Inbound mail still safely falls back or archives in R2.) |
-| `/dashboard` returns `503 Service Unavailable`                    | `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty                             | Expected fail-closed behavior until Cloudflare Access is configured (see Step 5.3).                                                               |
-| `/dashboard` returns `401` / `403`                                | Request did not pass through Cloudflare Access or `ACCESS_AUD` mismatches | Ensure the Cloudflare Access Self-Hosted App covers both `/dashboard*` and `/api*`, and verify `ACCESS_TEAM_DOMAIN` + `ACCESS_AUD`.               |
-| `git status` shows personal emails/IDs modified                   | Edited tracked `wrangler.jsonc` instead of `wrangler.local.jsonc`         | Move changes to `wrangler.local.jsonc` (`*.local.*` is gitignored) and run `git checkout -- wrangler.jsonc`.                                      |
+| Symptom / Error                                                   | Root Cause                                                                | Resolution                                                                                                                                            |
+| :---------------------------------------------------------------- | :------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Invalid environment configuration` in Worker logs                | `DESTINATION_ADDRESS` or `SENDER_ADDRESS` is empty or not a valid email   | Fix `vars` in `wrangler.local.jsonc` and run `npm run deploy:local`.                                                                                  |
+| `destination address is not verified` when sending summary/digest | `DESTINATION_ADDRESS` has not clicked Cloudflare's verification email     | Have user verify `DESTINATION_ADDRESS` under **Email Routing → Destination addresses**. (Inbound mail still safely falls back or archives in R2.)     |
+| `/dashboard` returns `503 Service Unavailable`                    | `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty                             | Expected fail-closed behavior until Cloudflare Access is configured (see Step 5.3).                                                                   |
+| `/dashboard` returns `401` / `403`                                | Request did not pass through Cloudflare Access or `ACCESS_AUD` mismatches | Ensure the Cloudflare Access Self-Hosted App covers `/dashboard` (which includes `/dashboard/api/*`), and verify `ACCESS_TEAM_DOMAIN` + `ACCESS_AUD`. |
+| `git status` shows personal emails/IDs modified                   | Edited tracked `wrangler.jsonc` instead of `wrangler.local.jsonc`         | Move changes to `wrangler.local.jsonc` (`*.local.*` is gitignored) and run `git checkout -- wrangler.jsonc`.                                          |

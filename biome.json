@@ -7,6 +7,7 @@
       "!node_modules",
       "!.wrangler",
       "!public/dashboard",
+      "!assets/brand",
       "!web/src/components/ui",
       "!web/src/components/cards",
       "!web/src/styles/glaze.css"

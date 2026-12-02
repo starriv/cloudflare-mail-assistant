@@ -143,8 +143,6 @@
     }
   ],
   "supported-platforms": {
-    "squares": [
-      "iOS"
-    ]
+    "squares": ["iOS"]
   }
 }

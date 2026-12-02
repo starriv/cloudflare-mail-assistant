@@ -40,10 +40,10 @@
 
 ### 界面预览
 
-|                    总览与每日趋势统计                    |                 收信检索与 AI 摘要 / 关键信息抽屉                  |
-| :------------------------------------------------------: | :----------------------------------------------------------------: |
+|                     总览与每日趋势统计                      |                   收信检索与 AI 摘要 / 关键信息抽屉                   |
+| :---------------------------------------------------------: | :-------------------------------------------------------------------: |
 | ![总览看板](./public/screenshots/dashboard-overview-zh.png) | ![收信记录与详情抽屉](./public/screenshots/dashboard-messages-zh.png) |
-|          **AI 分类策略、自定义 Prompt 与试跑**           |               **多语言偏好、Telegram 与双引擎配置**                |
+|            **AI 分类策略、自定义 Prompt 与试跑**            |                 **多语言偏好、Telegram 与双引擎配置**                 |
 | ![AI 分流规则](./public/screenshots/dashboard-rules-zh.png) | ![设置与 AI 模型配置](./public/screenshots/dashboard-settings-zh.png) |
 
 ### 核心体验
@@ -93,9 +93,8 @@ npm install
 # 2. 创建 D1 数据库（把输出的 database_id 填入 wrangler.jsonc）
 npx wrangler d1 create mail-assistant
 
-# 3. 创建 R2 原文归档桶（30 天自动过期）
+# 3. 创建 R2 原文归档桶（过期原文由每日清理任务按 RETENTION_DAYS 删除，标星与已发送邮件永久保留，不要再加整桶生命周期规则）
 npx wrangler r2 bucket create mail-assistant-raw
-npx wrangler r2 bucket lifecycle add mail-assistant-raw expire-raw --expire-days 30 -y
 
 # 4. 在 wrangler.jsonc 中填好 DESTINATION_ADDRESS 与 SENDER_ADDRESS 后部署（自动执行 D1 远程迁移并构建看板）
 npm run deploy
@@ -122,10 +121,10 @@ With **Cloudflare Email Routing**, you can spin up unlimited custom addresses on
 
 ### Product Preview
 
-|                   Overview & Daily Volume Trends                   |                Messages & AI Extracted Details Drawer                |
-| :----------------------------------------------------------------: | :------------------------------------------------------------------: |
+|                    Overview & Daily Volume Trends                     |                 Messages & AI Extracted Details Drawer                  |
+| :-------------------------------------------------------------------: | :---------------------------------------------------------------------: |
 | ![Overview Dashboard](./public/screenshots/dashboard-overview-en.png) | ![Messages & AI Drawer](./public/screenshots/dashboard-messages-en.png) |
-|             **AI Categories, Custom Prompt & Dry-Run**             |              **Multilingual, Telegram Push & Dual-AI**               |
+|              **AI Categories, Custom Prompt & Dry-Run**               |                **Multilingual, Telegram Push & Dual-AI**                |
 |   ![AI Routing Rules](./public/screenshots/dashboard-rules-en.png)    | ![Settings & AI Models](./public/screenshots/dashboard-settings-en.png) |
 
 ### Highlights
@@ -175,9 +174,8 @@ npm install
 # 2. Create D1 database (paste database_id into wrangler.jsonc)
 npx wrangler d1 create mail-assistant
 
-# 3. Create R2 archive bucket with 30-day auto-expiry
+# 3. Create R2 archive bucket (the daily job deletes expired .eml files per RETENTION_DAYS and keeps starred/sent mail; do not add a bucket-wide lifecycle rule)
 npx wrangler r2 bucket create mail-assistant-raw
-npx wrangler r2 bucket lifecycle add mail-assistant-raw expire-raw --expire-days 30 -y
 
 # 4. Set DESTINATION_ADDRESS and SENDER_ADDRESS in wrangler.jsonc, then deploy (runs D1 migrations & builds dashboard automatically)
 npm run deploy
