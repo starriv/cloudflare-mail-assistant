@@ -1,5 +1,5 @@
 import type { MailAddress } from "../domain/types";
-import type { InboundEmail, Mailer, OutgoingMail } from "../ports";
+import type { InboundEmail, Mailer, MailSendResult, OutgoingMail } from "../ports";
 
 export function toInboundEmail(message: ForwardableEmailMessage): InboundEmail {
   let cached: Promise<Uint8Array> | null = null;
@@ -20,9 +20,10 @@ export function toInboundEmail(message: ForwardableEmailMessage): InboundEmail {
 export class SendEmailMailer implements Mailer {
   constructor(private readonly binding: SendEmail) {}
 
-  async send(mail: OutgoingMail): Promise<void> {
+  async send(mail: OutgoingMail): Promise<MailSendResult> {
     const to = Array.isArray(mail.to) ? mail.to.map(toEmailAddress) : toEmailAddress(mail.to);
-    await this.binding.send({
+    const hasHeaders = Boolean(mail.headers && Object.keys(mail.headers).length > 0);
+    const res = await this.binding.send({
       from: toEmailAddress(mail.from),
       to,
       ...(mail.cc?.length ? { cc: mail.cc.map(toEmailAddress) } : {}),
@@ -31,7 +32,7 @@ export class SendEmailMailer implements Mailer {
       text: mail.text,
       ...(mail.html !== undefined ? { html: mail.html } : {}),
       ...(mail.replyTo ? { replyTo: toEmailAddress(mail.replyTo) } : {}),
-      ...(mail.headers ? { headers: mail.headers } : {}),
+      ...(hasHeaders ? { headers: mail.headers } : {}),
       ...(mail.attachments?.length
         ? {
             attachments: mail.attachments.map((a) => ({
@@ -43,6 +44,7 @@ export class SendEmailMailer implements Mailer {
           }
         : {}),
     });
+    return res?.messageId ? { messageId: res.messageId } : {};
   }
 }
 

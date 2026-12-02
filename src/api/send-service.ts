@@ -62,7 +62,6 @@ export async function sendOutboundMail(
 
   const now = deps.now();
   const id = deps.newId();
-  const messageId = `<${id}@${senderDomain || "mail.local"}>`;
 
   let threadId = id;
   let inReplyTo: string | null = null;
@@ -73,9 +72,12 @@ export async function sendOutboundMail(
     if (parent) {
       threadId = parent.threadId || parent.id;
       if (parent.messageId) {
-        inReplyTo = parent.messageId;
-        const parentRefs = parent.references ?? [];
-        references = [...new Set([...parentRefs, parent.messageId])];
+        const parentMsgId = ensureAngleMsgId(parent.messageId);
+        if (parentMsgId) {
+          inReplyTo = parentMsgId;
+          const parentRefs = (parent.references ?? []).map(ensureAngleMsgId).filter(Boolean);
+          references = [...new Set([...parentRefs, parentMsgId])].slice(-50);
+        }
       }
     }
   }
@@ -105,24 +107,28 @@ export async function sendOutboundMail(
     });
   }
 
-  const headers: Record<string, string> = {
-    "Message-ID": messageId,
-    ...(inReplyTo ? { "In-Reply-To": cleanHeader(inReplyTo) } : {}),
-    ...(references.length ? { References: cleanHeader(references.join(" ")) } : {}),
+  // Cloudflare Email Service 仅允许白名单头（In-Reply-To / References）与 X-* 头；
+  // Message-ID 由平台自动生成并在 send() 返回值中带回。
+  const threadingHeaders: Record<string, string> = {
+    ...(inReplyTo ? { "In-Reply-To": inReplyTo } : {}),
+    ...(references.length ? { References: references.join(" ") } : {}),
   };
+  const hasThreadingHeaders = Object.keys(threadingHeaders).length > 0;
 
+  let assignedMessageId: string | undefined;
   try {
-    await deps.mailer.send({
+    const sendRes = await deps.mailer.send({
       from,
       to: input.to,
       ...(input.cc?.length ? { cc: input.cc } : {}),
       ...(input.bcc?.length ? { bcc: input.bcc } : {}),
       subject: cleanHeader(input.subject),
-      text: input.textBody,
+      text: input.textBody || (input.htmlBody ? "" : " "),
       ...(input.htmlBody ? { html: input.htmlBody } : {}),
-      headers,
+      ...(hasThreadingHeaders ? { headers: threadingHeaders } : {}),
       ...(attachments.length ? { attachments } : {}),
     });
+    assignedMessageId = sendRes?.messageId;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     deps.logger.error("outbound_mail_send_failed", { error: msg, toCount: input.to.length });
@@ -136,6 +142,9 @@ export async function sendOutboundMail(
     }
     throw new ApiError(502, "MAIL_SEND_FAILED", `邮件发送失败：${msg}`);
   }
+
+  const messageId =
+    ensureAngleMsgId(assignedMessageId) || `<${id}@${senderDomain || "mail.local"}>`;
 
   // Archive outbound message in R2 as RFC 5322 MIME (including attachments)
   const rawKey = `${now.toISOString().slice(0, 10).replace(/-/g, "/")}/sent-${id}.eml`;
@@ -231,6 +240,14 @@ export async function sendOutboundMail(
 
 function cleanHeader(v: string): string {
   return v.replace(/[\r\n]+/g, " ").trim();
+}
+
+function ensureAngleMsgId(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const inner = cleanHeader(raw)
+    .replace(/^<+|>+$/g, "")
+    .trim();
+  return inner ? `<${inner}>` : "";
 }
 
 function encodeMimeWordIfNeeded(value: string): string {

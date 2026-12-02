@@ -34,8 +34,12 @@ export interface OutgoingMail {
   attachments?: OutgoingAttachment[];
 }
 
+export interface MailSendResult {
+  messageId?: string;
+}
+
 export interface Mailer {
-  send(mail: OutgoingMail): Promise<void>;
+  send(mail: OutgoingMail): Promise<MailSendResult>;
 }
 
 export interface Classifier {

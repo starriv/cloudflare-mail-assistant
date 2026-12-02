@@ -656,8 +656,12 @@ describe("External App API (/api/v1) & Architecture Hardening", () => {
       headers: { "Idempotency-Key": "idem-draft-1" },
     });
     expect(send1?.status).toBe(201);
-    const sentData = (await send1?.json()) as { message: { id: string } };
+    const sentData = (await send1?.json()) as {
+      message: { id: string; messageId: string | null };
+    };
     expect(mailer.sent).toHaveLength(1);
+    expect(mailer.sent[0]?.headers).toBeUndefined();
+    expect(sentData.message.messageId).toBe("<cf-sent-1@mydomain.com>");
     // 临时草稿附件已从 R2 自动清理
     expect(r2.objects.has(`draft-attachments/${att.id}`)).toBe(false);
 

@@ -119,12 +119,25 @@ export class FakeInbound implements InboundEmail {
   }
 }
 
+const ALLOWED_CUSTOM_HEADERS = new Set(["in-reply-to", "references"]);
+
 export class FakeMailer implements Mailer {
   sent: OutgoingMail[] = [];
   fail = false;
   async send(mail: OutgoingMail) {
     if (this.fail) throw new Error("send failed");
+    if (mail.headers) {
+      for (const key of Object.keys(mail.headers)) {
+        const lower = key.toLowerCase();
+        if (!lower.startsWith("x-") && !ALLOWED_CUSTOM_HEADERS.has(lower)) {
+          throw new Error(
+            `custom header '${key}' is not allowed. Only whitelisted headers and X-* headers are accepted.`,
+          );
+        }
+      }
+    }
     this.sent.push(mail);
+    return { messageId: `<cf-sent-${this.sent.length}@mydomain.com>` };
   }
 }
 
