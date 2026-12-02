@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { D1DashboardRepository } from "../src/adapters/d1-dashboard";
 import { D1PolicyStore } from "../src/adapters/d1-policy-store";
 import { D1MessageStore } from "../src/adapters/d1-store";
+import { D1MailboxRepository } from "../src/api/mailbox-repo";
 import type { MessageRecord } from "../src/domain/types";
 
 function createSqliteD1(): D1Database {
@@ -111,10 +112,59 @@ describe("D1 adapters (real SQLite)", () => {
     const ids = Array.from({ length: 120 }, (_, i) => `m-${i}`);
     await store.markDigested(ids, new Date("2026-10-02T00:00:00.000Z"));
 
-    const purged = await store.purgeBefore(new Date("2026-11-01T00:00:00.000Z"));
+    const { purged, rawKeys } = await store.purgeBefore(new Date("2026-11-01T00:00:00.000Z"));
     expect(purged).toBe(120);
+    // 过期收件的 .eml 由清理任务显式删除，不再依赖整桶生命周期规则
+    expect(rawKeys).toHaveLength(120);
     const left = await store.listUndigested(10);
     expect(left.map((r) => r.id)).toEqual(["keep-undigested"]);
+  });
+
+  it("分页同步不会跳过同一 seq 分组的剩余行", async () => {
+    const db = createSqliteD1();
+    const store = new D1MessageStore(db);
+    const mailbox = new D1MailboxRepository(db);
+    const ids = Array.from({ length: 5 }, (_, i) => `g-${i}`);
+    for (const id of ids) await store.save(makeRecord(id));
+    const base = (await mailbox.sync(0)).latestSeq;
+    // 一次 markDigested 让 5 行共享同一个 seq
+    await store.markDigested(ids, new Date("2026-12-01T00:00:00.000Z"));
+
+    const page1 = await mailbox.sync(base, undefined, 2);
+    expect(page1.updated).toHaveLength(2);
+    expect(page1.nextCursor).not.toBeNull();
+    // 只用 afterSeq 续传（不带游标）也必须拿到剩余 3 行
+    const rest = await mailbox.sync(page1.latestSeq, undefined, 10);
+    const seen = new Set([...page1.updated, ...rest.updated].map((m) => m.id));
+    expect([...seen].sort()).toEqual(ids);
+  });
+
+  it("保留期清理留下墓碑并清空内容；墓碑被物理删除后旧检查点要求全量重同步", async () => {
+    const db = createSqliteD1();
+    const store = new D1MessageStore(db);
+    const mailbox = new D1MailboxRepository(db);
+    await store.save(
+      makeRecord("old", {
+        receivedAt: "2026-01-01T00:00:00.000Z",
+        keyInfo: { otp: "123456" } as MessageRecord["keyInfo"],
+      }),
+    );
+    await store.markDigested(["old"], new Date("2026-01-02T00:00:00.000Z"));
+    const checkpoint = (await mailbox.sync(0)).latestSeq;
+
+    await store.purgeBefore(new Date("2026-06-01T00:00:00.000Z"));
+    const afterPurge = await mailbox.sync(checkpoint);
+    expect(afterPurge.deletedIds).toEqual(["old"]);
+    expect(afterPurge.resyncRequired).toBe(false);
+    const row = (await db
+      .prepare("SELECT subject, key_info, summary, raw_key FROM messages WHERE id = 'old'")
+      .first()) as Record<string, unknown>;
+    expect(row).toEqual({ subject: "", key_info: "{}", summary: null, raw_key: null });
+
+    // 墓碑超过保留期后被物理删除：停留在旧检查点的客户端已无法得知这次删除
+    await store.purgeBefore(new Date("2100-01-01T00:00:00.000Z"));
+    expect((await mailbox.sync(checkpoint)).resyncRequired).toBe(true);
+    expect((await mailbox.sync(0)).resyncRequired).toBe(false);
   });
 
   it("看板列表支持通配符转义搜索与游标翻页", async () => {

@@ -1,3 +1,4 @@
+import type { V1ApiDeps } from "../api/router";
 import type { Logger } from "../lib/logger";
 import { ACCESS_LOGOUT_PATH, type AccessIdentity, type AccessVerifier } from "./access";
 import type {
@@ -9,10 +10,12 @@ import type {
 } from "./contract";
 import { toDetailDto, toListItemDto } from "./dto";
 import { BadRequest, json, readJson, SECURITY_HEADERS, text, withHeaders } from "./http";
+import { handleDashboardMailboxApi, isDashboardMailboxRoute } from "./mailbox-api";
 import { handlePolicyApi, type PolicyApiDeps } from "./policy-api";
 import { parseMessageQuery, parseStatsQuery, rangeStart } from "./query";
 import { type DashboardRepository, tzOffsetMinutes } from "./repository";
 import { handleTelegramApi, type TelegramApiDeps } from "./telegram-api";
+import { handleTokensApi, type TokensApiDeps } from "./tokens-api";
 
 export interface RawReader {
   get(key: string): Promise<ReadableStream | null>;
@@ -26,6 +29,9 @@ export interface DashboardDeps {
   assets: { fetch(request: Request): Promise<Response> };
   policy?: PolicyApiDeps;
   telegram?: TelegramApiDeps;
+  tokens?: TokensApiDeps;
+  /** 惰性构建 App API 依赖（需要读取 Settings），只在命中 /mailbox 路由时调用 */
+  mailbox?: () => Promise<V1ApiDeps>;
   timezone: string;
   logger: Logger;
   now: () => Date;
@@ -37,9 +43,9 @@ const APP_PAGES = new Set([`${BASE}/`, `${BASE}/messages`, `${BASE}/rules`, `${B
 
 const HASHED_ASSET = /^\/dashboard\/assets\/[^/]+-[\w-]{8,}\.(?:js|css|woff2?|svg|png)$/;
 
-// Base UI 浮层定位依赖内联样式；脚本严格限制同源
+// Base UI 浮层定位依赖内联样式；脚本严格限制同源；图片允许 https 以支持用户手动放行的邮件配图
 const APP_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
 
 const READ_METHODS = new Set(["GET", "HEAD"]);
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE"]);
@@ -69,7 +75,8 @@ export async function handleDashboard(
   }
 
   const method = request.method.toUpperCase();
-  const isWrite = WRITE_METHODS.has(method);
+  const isMailbox = path.startsWith(`${BASE}/api/mailbox/`);
+  const isWrite = WRITE_METHODS.has(method) || (isMailbox && method === "PATCH");
   if (!READ_METHODS.has(method) && !(isApi && isWrite)) {
     return withHeaders(new Response("Method not allowed", { status: 405 }));
   }
@@ -87,6 +94,21 @@ export async function handleDashboard(
       }
       if (deps.telegram) {
         const res = await handleTelegramApi(method, route, request, deps.telegram);
+        if (res) return res;
+      }
+      if (deps.tokens) {
+        const res = await handleTokensApi(method, route, request, deps.tokens, identity);
+        if (res) return res;
+      }
+      if (deps.mailbox && isDashboardMailboxRoute(route)) {
+        const res = await handleDashboardMailboxApi(
+          method,
+          route,
+          url.searchParams,
+          request,
+          await deps.mailbox(),
+          identity,
+        );
         if (res) return res;
       }
       if (isWrite) {

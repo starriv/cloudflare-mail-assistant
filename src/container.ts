@@ -4,6 +4,15 @@ import { D1DashboardRepository } from "./adapters/d1-dashboard";
 import { D1PolicyStore } from "./adapters/d1-policy-store";
 import { D1MessageStore } from "./adapters/d1-store";
 import { R2RawArchive, R2RawReader } from "./adapters/r2-archive";
+import { WorkersAiMailAssistant } from "./api/ai-assistant";
+import { D1AttachmentsRepository } from "./api/attachments-repo";
+import { D1TokenStore } from "./api/auth";
+import { D1DevicesRepository } from "./api/devices-repo";
+import { D1DraftsRepository } from "./api/drafts-repo";
+import { D1IdempotencyRepository } from "./api/idempotency-repo";
+import { D1MailboxRepository } from "./api/mailbox-repo";
+import { D1NonceStore } from "./api/request-signing";
+import type { V1ApiDeps } from "./api/router";
 import { createClassifier } from "./classify/factory";
 import { instructionsFrom } from "./classify/instructions";
 import type { AiRunner } from "./classify/runtime";
@@ -68,6 +77,7 @@ export async function createDigestDeps(env: Env, logger: Logger): Promise<Digest
     mailer: new SendEmailMailer(env.MAILER),
     channels: createChannels(config, settings.data),
     store: new D1MessageStore(env.DB),
+    rawStorage: new R2RawReader(env.RAW_MAIL),
     logger,
     now: () => new Date(),
   };
@@ -83,7 +93,11 @@ function accessVerifier(teamDomain: string, aud: string): CloudflareAccessVerifi
   return cachedVerifier.verifier;
 }
 
-export function createDashboardDeps(env: Env, logger: Logger): DashboardDeps {
+export function createDashboardDeps(
+  env: Env,
+  logger: Logger,
+  waitUntil?: (promise: Promise<unknown>) => void,
+): DashboardDeps {
   const vars = env as unknown as Record<string, unknown>;
   const str = (k: string) => (typeof vars[k] === "string" ? (vars[k] as string).trim() : "");
   const teamDomain = str("ACCESS_TEAM_DOMAIN");
@@ -103,9 +117,88 @@ export function createDashboardDeps(env: Env, logger: Logger): DashboardDeps {
     assets: env.ASSETS,
     policy: policyDeps(env, logger, repo, raw, teamDomain, now),
     telegram: telegramDeps(env, logger, now),
+    tokens: {
+      tokens: new D1TokenStore(env.DB),
+      logger,
+      now,
+    },
+    // 惰性构建：只有命中 /mailbox 路由时才读取 Settings
+    mailbox: () => createV1ApiDeps(env, logger, waitUntil),
     timezone: str("TIMEZONE") || "Asia/Shanghai",
     logger,
     now,
+  };
+}
+
+export async function createV1ApiDeps(
+  env: Env,
+  logger: Logger,
+  waitUntil?: (promise: Promise<unknown>) => void,
+): Promise<V1ApiDeps> {
+  const vars = env as unknown as Record<string, unknown>;
+  const str = (k: string) => (typeof vars[k] === "string" ? (vars[k] as string).trim() : "");
+  const teamDomain = str("ACCESS_TEAM_DOMAIN");
+
+  const now = () => new Date();
+  const newId = () => crypto.randomUUID();
+  const rawReader = new R2RawReader(env.RAW_MAIL);
+  const archive = new R2RawArchive(env.RAW_MAIL);
+  const dashboardRepo = new D1DashboardRepository(env.DB);
+
+  // 与邮件管线、日报一致：env 为基线，叠加看板 Settings（发件名、模型、AI Gateway、保留天数）
+  let base: Config | null = null;
+  try {
+    const envBase = envConfig(env);
+    base = envBase;
+    const settings = await resolve(new D1PolicyStore(env.DB), "settings", envBase, logger);
+    base = applySettings(envBase, settings.data);
+  } catch (err) {
+    logger.warn("v1_api_partial_config", { error: String(err) });
+  }
+
+  return {
+    tokens: new D1TokenStore(env.DB, newId),
+    nonces: new D1NonceStore(env.DB),
+    mailbox: new D1MailboxRepository(env.DB),
+    store: new D1MessageStore(env.DB),
+    drafts: new D1DraftsRepository(env.DB, newId),
+    attachments: new D1AttachmentsRepository(env.DB),
+    idempotency: new D1IdempotencyRepository(env.DB),
+    devices: new D1DevicesRepository(env.DB, newId),
+    raw: {
+      get: (key) => rawReader.get(key),
+      put: async (key, data, meta) => {
+        await env.RAW_MAIL.put(key, data, {
+          httpMetadata: { contentType: meta.mimeType || "application/octet-stream" },
+          customMetadata: meta,
+        });
+      },
+      delete: (keys) => rawReader.delete(keys),
+    },
+    archive,
+    mailer: new SendEmailMailer(env.MAILER),
+    ...(base
+      ? {
+          ai: new WorkersAiMailAssistant(
+            env.AI as unknown as AiRunner,
+            base.llmModel,
+            base.aiGateway,
+          ),
+        }
+      : {}),
+    policy: policyDeps(env, logger, dashboardRepo, rawReader, teamDomain, now),
+    sender: base?.sender ?? {
+      address: str("SENDER_ADDRESS").toLowerCase(),
+      name: str("SENDER_NAME") || "邮件助手",
+    },
+    destination: base?.destination ?? str("DESTINATION_ADDRESS").toLowerCase(),
+    timezone: base?.timezone ?? (str("TIMEZONE") || "Asia/Shanghai"),
+    retentionDays: base?.retentionDays ?? 30,
+    maxAttachBytes: base?.maxAttachBytes ?? 10 * 1024 * 1024,
+    logger,
+    now,
+    newId,
+    ...(waitUntil ? { waitUntil } : {}),
   };
 }
 
