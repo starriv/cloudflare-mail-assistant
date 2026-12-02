@@ -1,3 +1,5 @@
+import type { KeyInfoField, MailboxView } from "@server/api/contract";
+import { KEY_INFO_FIELDS, MAILBOX_VIEWS } from "@server/api/contract";
 import type { RangeKey } from "@server/dashboard/contract";
 import type { Action, Category } from "@server/domain/types";
 import { ACTIONS, CATEGORIES } from "@server/domain/types";
@@ -157,5 +159,74 @@ export function useViewState(): [
     lastLocation = `${window.location.pathname}${window.location.search}`;
     window.dispatchEvent(new Event(CHANGE));
   }, []);
+  return [state, update];
+}
+
+export interface MailboxViewState {
+  view: MailboxView;
+  q: string;
+  category: Category | "";
+  hasKeyInfo: KeyInfoField | "";
+  unreadOnly: boolean;
+  id: string;
+}
+
+export type MailboxFilters = Omit<MailboxViewState, "id">;
+
+export function parseMailboxState(search: string): MailboxViewState {
+  const p = new URLSearchParams(search);
+  const rawView = oneOf(MAILBOX_VIEWS, p.get("view"));
+  const legacyAction = oneOf(ACTIONS, p.get("action"));
+  const mappedLegacy: MailboxView | "" =
+    legacyAction === "forward"
+      ? "focus"
+      : legacyAction === "digest"
+        ? "digest"
+        : legacyAction === "quarantine"
+          ? "quarantine"
+          : "";
+  return {
+    view: rawView || mappedLegacy || "focus",
+    q: (p.get("q") ?? "").trim(),
+    category: oneOf(CATEGORIES, p.get("category")),
+    hasKeyInfo: oneOf(KEY_INFO_FIELDS, p.get("hasKeyInfo")),
+    unreadOnly: p.get("unreadOnly") === "1",
+    id: p.get("id") ?? "",
+  };
+}
+
+export function serializeMailboxState(s: MailboxViewState): string {
+  const p = new URLSearchParams();
+  if (s.view !== "focus") p.set("view", s.view);
+  if (s.q) p.set("q", s.q);
+  if (s.category) p.set("category", s.category);
+  if (s.hasKeyInfo) p.set("hasKeyInfo", s.hasKeyInfo);
+  if (s.unreadOnly) p.set("unreadOnly", "1");
+  if (s.id) p.set("id", s.id);
+  const qs = p.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export function hasActiveMailboxFilters(f: MailboxFilters): boolean {
+  return Boolean(f.q || f.category || f.hasKeyInfo || f.unreadOnly);
+}
+
+export function useMailboxState(): [
+  MailboxViewState,
+  (patch: Partial<MailboxViewState>, opts?: { replace?: boolean }) => void,
+] {
+  const search = useSyncExternalStore(subscribe, getSearch);
+  const state = parseMailboxState(search);
+  const update = useCallback(
+    (patch: Partial<MailboxViewState>, opts: { replace?: boolean } = {}) => {
+      const next = { ...parseMailboxState(window.location.search), ...patch };
+      const url = `${window.location.pathname}${serializeMailboxState(next)}`;
+      if (opts.replace) window.history.replaceState(null, "", url);
+      else window.history.pushState(null, "", url);
+      lastLocation = `${window.location.pathname}${window.location.search}`;
+      window.dispatchEvent(new Event(CHANGE));
+    },
+    [],
+  );
   return [state, update];
 }

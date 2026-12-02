@@ -17,6 +17,7 @@ import { SaveBar } from "@/features/policy/save-bar";
 import { usePolicyDraft } from "@/features/policy/use-policy-draft";
 import { LOCALE_LABELS, type Locale, resolveLocale, SUPPORTED_LOCALES, setLocale } from "@/i18n";
 import { type ThemePreference, useTheme } from "@/lib/theme";
+import { ApiTokensCard } from "./api-tokens-card";
 import { TelegramCard } from "./telegram-card";
 
 const toNumber = (v: number | null) => (v !== null && Number.isFinite(v) ? v : Number.NaN);
@@ -391,6 +392,8 @@ export function SettingsPage() {
           </div>
         </div>
       </Tile>
+
+      <ApiTokensCard />
 
       <SaveBar
         dirty={draft.dirty}

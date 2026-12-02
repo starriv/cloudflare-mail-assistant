@@ -2,17 +2,19 @@ import { ApiError, extractErrorMessage, statusToErrorCode } from "./errors";
 
 export const API_BASE = "/dashboard/api";
 
-type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
+type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export type QueryParams = Record<string, string | number | boolean | null | undefined>;
 
 export interface RequestOptions {
   params?: QueryParams | undefined;
   body?: unknown;
+  rawBody?: BodyInit | undefined;
+  headers?: Record<string, string> | undefined;
   signal?: AbortSignal | undefined;
 }
 
-type ReadOptions = Omit<RequestOptions, "body">;
+type ReadOptions = Omit<RequestOptions, "body" | "rawBody">;
 
 export interface HttpClientConfig {
   baseUrl: string;
@@ -25,7 +27,9 @@ export interface HttpClient {
   get: <T>(path: string, options?: ReadOptions) => Promise<T>;
   post: <T>(path: string, body?: unknown, options?: ReadOptions) => Promise<T>;
   put: <T>(path: string, body?: unknown, options?: ReadOptions) => Promise<T>;
+  patch: <T>(path: string, body?: unknown, options?: ReadOptions) => Promise<T>;
   delete: <T>(path: string, options?: ReadOptions) => Promise<T>;
+  postRaw: <T>(path: string, rawBody: BodyInit, options?: ReadOptions) => Promise<T>;
 }
 
 const RELOAD_KEY = "mail-assistant:access-reload";
@@ -64,7 +68,8 @@ export function createHttpClient(config: HttpClientConfig): HttpClient {
     path: string,
     options: RequestOptions = {},
   ): Promise<T> => {
-    const hasBody = options.body !== undefined;
+    const hasJsonBody = options.body !== undefined;
+    const hasRawBody = options.rawBody !== undefined;
 
     let res: Response;
     try {
@@ -72,11 +77,16 @@ export function createHttpClient(config: HttpClientConfig): HttpClient {
         method,
         headers: {
           Accept: "application/json",
-          ...(hasBody ? { "Content-Type": "application/json" } : {}),
+          ...(hasJsonBody ? { "Content-Type": "application/json" } : {}),
+          ...(options.headers ?? {}),
         },
         credentials: "same-origin",
         signal: options.signal ?? null,
-        ...(hasBody ? { body: JSON.stringify(options.body) } : {}),
+        ...(hasJsonBody
+          ? { body: JSON.stringify(options.body) }
+          : hasRawBody
+            ? { body: options.rawBody }
+            : {}),
       });
     } catch (err) {
       if (options.signal?.aborted) throw err;
@@ -111,7 +121,11 @@ export function createHttpClient(config: HttpClientConfig): HttpClient {
       request<T>("POST", path, { ...options, body }),
     put: <T>(path: string, body?: unknown, options?: ReadOptions) =>
       request<T>("PUT", path, { ...options, body }),
+    patch: <T>(path: string, body?: unknown, options?: ReadOptions) =>
+      request<T>("PATCH", path, { ...options, body }),
     delete: <T>(path: string, options?: ReadOptions) => request<T>("DELETE", path, options),
+    postRaw: <T>(path: string, rawBody: BodyInit, options?: ReadOptions) =>
+      request<T>("POST", path, { ...options, rawBody }),
   };
 }
 

@@ -1,18 +1,27 @@
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { Page } from "@/lib/url-state";
+import { mailboxKeys } from "../domains/mailbox";
 import { messageKeys } from "../domains/messages";
 import { statsKeys } from "../domains/stats";
 
 /** 刷新按钮只在 overview 和 messages 页显示 */
 export function usePageRefresh(page: Page) {
   const client = useQueryClient();
-  const queryKey = page === "overview" ? statsKeys.all : messageKeys.all;
-  const isRefreshing = useIsFetching({ queryKey }) > 0;
+  const isFetchingOverview = useIsFetching({ queryKey: statsKeys.all }) > 0;
+  const isFetchingMailbox = useIsFetching({ queryKey: mailboxKeys.all }) > 0;
+  const isFetchingLegacy = useIsFetching({ queryKey: messageKeys.all }) > 0;
+  const isRefreshing =
+    page === "overview" ? isFetchingOverview : isFetchingMailbox || isFetchingLegacy;
 
   const refresh = useCallback(() => {
-    void client.invalidateQueries({ queryKey });
-  }, [client, queryKey]);
+    if (page === "overview") {
+      void client.invalidateQueries({ queryKey: statsKeys.all });
+    } else {
+      void client.invalidateQueries({ queryKey: mailboxKeys.all });
+      void client.invalidateQueries({ queryKey: messageKeys.all });
+    }
+  }, [client, page]);
 
   return { isRefreshing, refresh };
 }

@@ -15,7 +15,10 @@ import { UserMenu } from "./user-menu";
 export function Header({ page }: { page: Page }) {
   const { t } = useTranslation();
   const [view, setView] = useViewState();
-  const showRangeControls = page === "overview" || page === "messages";
+  // The messages page uses mailbox URL state (view/filters), not the overview range:
+  // showing the range there would do nothing and rewrite the URL, dropping its filters.
+  const showRangeControl = page === "overview";
+  const showRefresh = page === "overview" || page === "messages";
   const { isRefreshing: fetching, refresh } = usePageRefresh(page);
 
   const rangeOptions: SegmentedOption<RangeKey>[] = [
@@ -34,15 +37,17 @@ export function Header({ page }: { page: Page }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {showRangeControls && (
+        {showRefresh && (
           <>
-            <SegmentedControl
-              ariaLabel={t("common.rangeAria")}
-              size="sm"
-              value={view.range}
-              options={rangeOptions}
-              onValueChange={(range) => setView({ range })}
-            />
+            {showRangeControl && (
+              <SegmentedControl
+                ariaLabel={t("common.rangeAria")}
+                size="sm"
+                value={view.range}
+                options={rangeOptions}
+                onValueChange={(range) => setView({ range })}
+              />
+            )}
             <Tooltip
               content={fetching ? t("common.refreshing") : t("common.refresh")}
               side="bottom"

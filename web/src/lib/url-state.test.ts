@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { hasActiveFilters, pageOf, parseViewState, serializeViewState } from "./url-state";
+import {
+  hasActiveFilters,
+  hasActiveMailboxFilters,
+  pageOf,
+  parseMailboxState,
+  parseViewState,
+  serializeMailboxState,
+  serializeViewState,
+} from "./url-state";
 
 describe("URL 状态", () => {
   it("非法值回落到默认值", () => {
@@ -32,5 +40,19 @@ describe("URL 状态", () => {
     expect(pageOf("/dashboard/messages/")).toBe("messages");
     expect(pageOf("/dashboard/rules")).toBe("rules");
     expect(pageOf("/dashboard/settings")).toBe("settings");
+  });
+
+  it("解析与序列化 AI 邮箱视图参数并兼容旧版 action 跳转", () => {
+    expect(parseMailboxState("?action=quarantine&unreadOnly=1")).toEqual({
+      view: "quarantine",
+      q: "",
+      category: "",
+      hasKeyInfo: "",
+      unreadOnly: true,
+      id: "",
+    });
+    const s = parseMailboxState("?view=snoozed&hasKeyInfo=verificationCode&q=otp&id=m1");
+    expect(hasActiveMailboxFilters(s)).toBe(true);
+    expect(serializeMailboxState(s)).toBe("?view=snoozed&q=otp&hasKeyInfo=verificationCode&id=m1");
   });
 });

@@ -13,6 +13,7 @@ export interface DrawerProps {
   side?: 'right' | 'bottom'
   children?: React.ReactNode
   footer?: React.ReactNode
+  className?: string
 }
 
 export function Drawer({
@@ -24,6 +25,7 @@ export function Drawer({
   side = 'right',
   children,
   footer,
+  className,
 }: DrawerProps) {
   const isRight = side === 'right'
   return (
@@ -43,6 +45,7 @@ export function Drawer({
               isRight
                 ? 'top-3 right-3 bottom-3 w-[min(420px,calc(100vw-24px))] rounded-tile'
                 : 'right-3 bottom-3 left-3 mx-auto max-h-[82vh] max-w-160 rounded-tile',
+              className,
             )}
           >
             {!isRight && (
