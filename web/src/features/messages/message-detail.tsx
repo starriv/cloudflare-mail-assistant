@@ -1,6 +1,7 @@
 import {
   Archive,
   ArrowBendUpLeft,
+  Check,
   Clock,
   Copy,
   DownloadSimple,
@@ -523,7 +524,7 @@ function AiInsightsCard({
 
   const preview =
     m.direction === "inbound"
-      ? `${storedActionLabel(m.action)} · ${pathLabel(m.path)}`
+      ? `${t(`messages.detail.handledShort.${m.action}`)} · ${m.decisionReason}`
       : m.summary
         ? t("messages.detail.aiSummary")
         : undefined;
@@ -583,67 +584,63 @@ function AiInsightsCard({
         )}
 
         {m.direction === "inbound" && (
-          <div className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
-            <div>
-              <div className="mb-1 text-[11.5px] font-semibold text-glaze-subtle">
-                {t("messages.detail.decision")}
-              </div>
-              <div className="text-[13px] text-glaze-ink">
-                <span className="font-semibold">{storedActionLabel(m.action)}</span> ·{" "}
-                {m.decisionReason}
-              </div>
+          <div className="py-3 first:pt-0 last:pb-0">
+            <div className="mb-1 text-[11.5px] font-semibold text-glaze-subtle">
+              {t("messages.detail.handling")}
             </div>
-
-            <div>
-              <div className="mb-1 text-[11.5px] font-semibold text-glaze-subtle">
-                {t("messages.detail.trace")}
-              </div>
-              <div className="text-[13px] text-glaze-label">
-                <div className="font-medium text-glaze-ink">
-                  {pathLabel(m.path)}
-                  {m.trace?.escalation
-                    ? ` · ${t("messages.detail.escalationReason", { reason: m.trace.escalation })}`
-                    : ""}
-                </div>
-                {steps.length > 0 && (
-                  <ol className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
-                    {steps.map((st, i) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: step order is fixed
-                      <li key={i} className="flex flex-wrap items-center gap-2">
-                        <span className="font-glaze-mono text-[12px] text-glaze-subtle">
-                          {i + 1}.
-                        </span>
-                        <span className="font-medium text-glaze-ink">
-                          {pathLabel(st.classifier)}
-                        </span>
-                        {st.ok ? (
-                          <>
-                            {st.category && (
-                              <HueTag hue={categoryHue(st.category)} size="sm">
-                                {t(`domain.categories.${st.category}`)}
-                              </HueTag>
-                            )}
-                            {st.confidence != null && (
-                              <span className="font-glaze-mono text-[12px] text-glaze-muted">
-                                {t("messages.detail.confidence", {
-                                  value: formatPercent(st.confidence, locale),
-                                })}
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <StatusPill status="error" size="sm">
-                            {t("messages.detail.stepFailed", {
-                              error: st.error || t("common.unknownError"),
-                            })}
-                          </StatusPill>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </div>
-            </div>
+            <p className="m-0 text-[13px] font-medium text-glaze-ink">
+              {t(`messages.detail.handled.${m.action}`)}
+            </p>
+            {m.decisionReason && (
+              <p className="m-0 mt-0.5 text-[13px] text-glaze-label">
+                {t("messages.detail.reasonLine", { reason: m.decisionReason })}
+              </p>
+            )}
+            {m.trace?.escalation && (
+              <p className="m-0 mt-0.5 text-[13px] text-glaze-label">
+                {t("messages.detail.escalationReason", { reason: m.trace.escalation })}
+              </p>
+            )}
+            {steps.length > 0 && (
+              <details className="group/trace mt-2">
+                <summary className="w-fit cursor-pointer rounded-sm text-[12.5px] text-glaze-muted outline-none hover:text-glaze-ink focus-visible:ring-2 focus-visible:ring-glaze-accent">
+                  {t("messages.detail.traceToggle", { count: steps.length })}
+                </summary>
+                <ol className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0 text-[13px]">
+                  {steps.map((st, i) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: step order is fixed
+                    <li key={i} className="flex flex-wrap items-center gap-2">
+                      <span className="font-glaze-mono text-[12px] text-glaze-subtle">
+                        {i + 1}.
+                      </span>
+                      <span className="font-medium text-glaze-ink">{pathLabel(st.classifier)}</span>
+                      {st.ok ? (
+                        <>
+                          {st.category && (
+                            <HueTag hue={categoryHue(st.category)} size="sm">
+                              {t(`domain.categories.${st.category}`)}
+                            </HueTag>
+                          )}
+                          {st.confidence != null && (
+                            <span className="font-glaze-mono text-[12px] text-glaze-muted">
+                              {t("messages.detail.confidence", {
+                                value: formatPercent(st.confidence, locale),
+                              })}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <StatusPill status="error" size="sm">
+                          {t("messages.detail.stepFailed", {
+                            error: st.error || t("common.unknownError"),
+                          })}
+                        </StatusPill>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
           </div>
         )}
 
@@ -1006,6 +1003,8 @@ function ThreadSection({
   );
 }
 
+const FEEDBACK_ACTIONS = ["forward", "digest", "quarantine"] as const;
+
 function FeedbackPanel({ m }: { m: V1MessageDetailDto }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -1013,7 +1012,18 @@ function FeedbackPanel({ m }: { m: V1MessageDetailDto }) {
   const feedback = useMessageFeedback();
   const [ruleScope, setRuleScope] = useState<"none" | "domain" | "address">("none");
 
+  const address = m.fromAddress.toLowerCase();
+  const domain = address.slice(address.lastIndexOf("@") + 1);
+  const scopes = [
+    ["none", t("mailbox.feedback.scopeNone")],
+    ...(domain ? [["domain", t("mailbox.feedback.scopeDomain", { value: domain })] as const] : []),
+    ...(address
+      ? [["address", t("mailbox.feedback.scopeAddress", { value: address })] as const]
+      : []),
+  ] as const;
+
   async function applyFeedback(action: Action) {
+    const actionLabel = t(`mailbox.feedback.to.${action as (typeof FEEDBACK_ACTIONS)[number]}`);
     try {
       const res = await feedback.mutateAsync({
         id: m.id,
@@ -1022,8 +1032,11 @@ function FeedbackPanel({ m }: { m: V1MessageDetailDto }) {
       });
       toast({
         title: res.senderRule
-          ? t("mailbox.feedback.savedWithRuleToast", { value: res.senderRule.value })
-          : t("mailbox.feedback.savedToast"),
+          ? t("mailbox.feedback.savedWithRuleToast", {
+              action: actionLabel,
+              value: res.senderRule.value,
+            })
+          : t("mailbox.feedback.savedToast", { action: actionLabel }),
         status: "normal",
       });
     } catch (err) {
@@ -1038,20 +1051,14 @@ function FeedbackPanel({ m }: { m: V1MessageDetailDto }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
+      <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
         <legend className="mb-1 text-[12.5px] text-glaze-muted">
-          {t("mailbox.feedback.desc")}
+          {t("mailbox.feedback.scopeLegend")}
         </legend>
-        {(
-          [
-            ["none", t("mailbox.feedback.ruleNone")],
-            ["domain", t("mailbox.feedback.bindDomainRule")],
-            ["address", t("mailbox.feedback.bindAddressRule")],
-          ] as const
-        ).map(([val, label]) => {
+        {scopes.map(([val, label]) => {
           const radioId = `${groupId}-${val}`;
           return (
-            <div key={val} className="flex items-center gap-2">
+            <div key={val} className="flex min-w-0 items-center gap-2">
               <input
                 id={radioId}
                 type="radio"
@@ -1059,9 +1066,12 @@ function FeedbackPanel({ m }: { m: V1MessageDetailDto }) {
                 value={val}
                 checked={ruleScope === val}
                 onChange={() => setRuleScope(val)}
-                className="h-3.5 w-3.5 cursor-pointer accent-glaze-accent"
+                className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-glaze-accent"
               />
-              <label htmlFor={radioId} className="cursor-pointer text-[12.5px] text-glaze-ink">
+              <label
+                htmlFor={radioId}
+                className="min-w-0 cursor-pointer text-[12.5px] text-glaze-ink [overflow-wrap:anywhere]"
+              >
                 {label}
               </label>
             </div>
@@ -1070,33 +1080,26 @@ function FeedbackPanel({ m }: { m: V1MessageDetailDto }) {
       </fieldset>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant={m.action === "forward" ? "primary" : "secondary"}
-          size="sm"
-          disabled={feedback.isPending}
-          onClick={() => void applyFeedback("forward")}
-        >
-          {t("mailbox.feedback.moveToFocus")}
-        </Button>
-        <Button
-          type="button"
-          variant={m.action === "digest" ? "primary" : "secondary"}
-          size="sm"
-          disabled={feedback.isPending}
-          onClick={() => void applyFeedback("digest")}
-        >
-          {t("mailbox.feedback.moveToDigest")}
-        </Button>
-        <Button
-          type="button"
-          variant={m.action === "quarantine" ? "danger" : "secondary"}
-          size="sm"
-          disabled={feedback.isPending}
-          onClick={() => void applyFeedback("quarantine")}
-        >
-          {t("mailbox.feedback.moveToQuarantine")}
-        </Button>
+        {FEEDBACK_ACTIONS.map((action) => {
+          const isCurrent = m.action === action;
+          return (
+            <Button
+              key={action}
+              type="button"
+              variant="secondary"
+              size="sm"
+              // 只改这一封时，选当前方式没有任何效果
+              disabled={feedback.isPending || (isCurrent && ruleScope === "none")}
+              onClick={() => void applyFeedback(action)}
+            >
+              {isCurrent && <Check size={14} weight="bold" aria-hidden="true" />}
+              {t(`mailbox.feedback.to.${action}`)}
+              {isCurrent && (
+                <span className="text-glaze-muted">{t("mailbox.feedback.current")}</span>
+              )}
+            </Button>
+          );
+        })}
       </div>
     </div>
   );

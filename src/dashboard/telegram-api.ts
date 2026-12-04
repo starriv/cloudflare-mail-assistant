@@ -146,7 +146,7 @@ function sampleDigest(deps: TelegramApiDeps): DigestNotice {
     keyInfo: {},
     action: "digest",
     decisionSource: "ai",
-    decisionReason: "分类设为收进日报",
+    decisionReason: "这类邮件设为放进早报",
     auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: null },
     classifierTrace: null,
     rawKey: null,

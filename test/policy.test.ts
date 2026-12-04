@@ -487,7 +487,7 @@ describe("设置与规则接口", () => {
     expect(body.after).toMatchObject({
       action: "forward",
       category: "newsletter",
-      reason: "分类设为即时推送",
+      reason: "这类邮件设为立即转发",
     });
   });
 

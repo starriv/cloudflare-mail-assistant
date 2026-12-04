@@ -425,7 +425,7 @@ async function dispatch(
         {
           action: body.action,
           decisionSource: "user",
-          decisionReason: "用户手动纠偏",
+          decisionReason: "你手动修改过",
           ...(createdRule ? { senderRuleId: createdRule.id } : {}),
         },
         deps.now(),
@@ -890,7 +890,7 @@ async function upsertSenderRuleWithRetry(args: {
       match: args.matchType,
       value: matchValue,
       action: ruleAction,
-      note: args.note ?? `来自邮件纠偏 (${args.subject.slice(0, 30)})`,
+      note: args.note ?? `从邮件详情添加 (${args.subject.slice(0, 30)})`,
     };
     const nextSenderRules = [...resolved.data.senderRules];
     if (existingIdx >= 0) nextSenderRules[existingIdx] = nextRule;

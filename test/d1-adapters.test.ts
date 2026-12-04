@@ -67,7 +67,7 @@ function makeRecord(id: string, over: Partial<MessageRecord> = {}): MessageRecor
     keyInfo: {},
     action: "digest",
     decisionSource: "ai",
-    decisionReason: "分类设为收进日报",
+    decisionReason: "这类邮件设为放进早报",
     auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: "mx.cloudflare.net" },
     classifierTrace: null,
     senderRuleId: null,

@@ -37,7 +37,7 @@ export function aiDecision(
       source: "rule",
       reason:
         policy.action === "quarantine"
-          ? `信任发件人（${signals.senderRule?.label}），未隔离`
+          ? `信任发件人（${signals.senderRule?.label}），未拦截`
           : `信任发件人：${signals.senderRule?.label}`,
     };
   }
@@ -52,7 +52,7 @@ export function aiDecision(
           source: "ai",
           reason: `AI 判为${CATEGORY_NAME[c.category] ?? c.category}`,
         }
-      : { action: "digest", source: "ai", reason: "把握不足，转入日报" };
+      : { action: "digest", source: "ai", reason: "AI 拿不准是否为垃圾邮件，先放进早报" };
   }
 
   if (rules.forwardVerification && (c.category === "verification" || detectedOtp)) {
@@ -62,9 +62,9 @@ export function aiDecision(
     return { action: "forward", source: "ai", reason: "重要度高" };
   }
   if (policy.action === "forward") {
-    return { action: "forward", source: "ai", reason: "分类设为即时推送" };
+    return { action: "forward", source: "ai", reason: "这类邮件设为立即转发" };
   }
-  return { action: "digest", source: "ai", reason: "分类设为收进日报" };
+  return { action: "digest", source: "ai", reason: "这类邮件设为放进早报" };
 }
 
 export function fallbackDecision(reason: string): Decision {

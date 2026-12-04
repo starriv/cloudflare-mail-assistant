@@ -58,7 +58,7 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
 
   if (inbound.rawSize > config.maxParseBytes) {
     log.warn("mail_too_large_to_parse", { maxParseBytes: config.maxParseBytes });
-    return forwardOriginal(fallbackDecision("邮件体积超过解析上限，直接转发"), true);
+    return forwardOriginal(fallbackDecision("邮件太大，无法解析"), true);
   }
 
   let raw: Uint8Array;
@@ -150,7 +150,7 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
     await deps.store.save(record);
   } catch (err) {
     log.error("store_failed", errorFields(err));
-    return forwardOriginal(fallbackDecision("入库失败，改为直接转发"));
+    return forwardOriginal(fallbackDecision("保存邮件失败"));
   }
   return { id, decision, delivery: "stored", classification };
 }

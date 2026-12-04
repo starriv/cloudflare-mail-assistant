@@ -83,7 +83,7 @@ export async function evaluate(
     return {
       signals,
       classification: null,
-      decision: fallbackDecision("AI 分类不可用"),
+      decision: fallbackDecision("AI 暂时不可用"),
       classifyError: err instanceof Error ? err.message : String(err),
     };
   }
