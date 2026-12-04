@@ -159,6 +159,7 @@ export const en: TranslationDict = {
       highImportance: "High Priority",
       digested: "Sent in Digest",
       aiSummary: "AI Summary",
+      aiCardTitle: "AI Analysis & Triage",
       keyInfo: "Extracted Details",
       otp: "Code",
       amount: "Amount",

@@ -157,6 +157,7 @@ export const zhCN = {
       highImportance: "高重要度",
       digested: "已汇入早报",
       aiSummary: "AI 摘要",
+      aiCardTitle: "AI 分析与分诊",
       keyInfo: "提取的关键信息",
       otp: "验证码",
       amount: "金额",

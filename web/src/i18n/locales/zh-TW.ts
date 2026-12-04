@@ -159,6 +159,7 @@ export const zhTW: TranslationDict = {
       highImportance: "高重要度",
       digested: "已匯入早報",
       aiSummary: "AI 摘要",
+      aiCardTitle: "AI 分析與分診",
       keyInfo: "擷取的關鍵資訊",
       otp: "驗證碼",
       amount: "金額",

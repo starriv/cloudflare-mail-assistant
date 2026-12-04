@@ -208,9 +208,13 @@ export function MessageDetail({
         }
       >
         {query.data ? (
-          <div className="flex flex-col gap-5">
-            <DetailActionToolbar m={query.data} onReply={() => openManualReply(query.data)} />
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2.5">
+              <DetailActionToolbar m={query.data} onReply={() => openManualReply(query.data)} />
+              <DetailStatusBadges m={query.data} />
+            </div>
             <DetailBody
+              key={query.data.id}
               m={query.data}
               onSelectThreadMessage={onSelectMessage}
               onOpenCompose={onOpenCompose}
@@ -398,6 +402,31 @@ function Section({
   );
 }
 
+function DetailStatusBadges({ m }: { m: V1MessageDetailDto }) {
+  const { t } = useTranslation();
+  const fmt = useDateFormat();
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {m.category && (
+        <HueTag hue={categoryHue(m.category)}>{t(`domain.categories.${m.category}`)}</HueTag>
+      )}
+      <StatusPill status={STORED_ACTION_STATUS[m.action]}>{storedActionLabel(m.action)}</StatusPill>
+      {m.importance === "high" && (
+        <HueTag hue="peach">{t("messages.detail.highImportance")}</HueTag>
+      )}
+      {m.snoozedUntil && (
+        <HueTag hue="lilac">
+          {t("mailbox.snooze.untilBadge", { time: fmt.short(m.snoozedUntil) })}
+        </HueTag>
+      )}
+      {m.digested && m.direction === "inbound" && (
+        <HueTag tone="neutral">{t("messages.detail.digested")}</HueTag>
+      )}
+    </div>
+  );
+}
+
 function DetailBody({
   m,
   onSelectThreadMessage,
@@ -407,10 +436,8 @@ function DetailBody({
   onSelectThreadMessage: (id: string) => void;
   onOpenCompose: (seed: ComposeSeed) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const toast = useToast();
-  const locale = resolveLocale(i18n.language);
-  const fmt = useDateFormat();
 
   const facts: [string, string | null | undefined][] = [
     [t("messages.detail.otp"), m.keyInfo.verificationCode],
@@ -419,7 +446,7 @@ function DetailBody({
     [t("messages.detail.tracking"), m.keyInfo.trackingNumber],
   ];
   const shown = facts.filter((f): f is [string, string] => Boolean(f[1]));
-  const steps = m.trace?.steps ?? [];
+  const showAiInsights = m.direction === "inbound" || Boolean(m.summary) || shown.length > 0;
 
   function copyFact(label: string, value: string) {
     void navigator.clipboard?.writeText(value).then(() => {
@@ -429,65 +456,6 @@ function DetailBody({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        {m.category && (
-          <HueTag hue={categoryHue(m.category)}>{t(`domain.categories.${m.category}`)}</HueTag>
-        )}
-        <StatusPill status={STORED_ACTION_STATUS[m.action]}>
-          {storedActionLabel(m.action)}
-        </StatusPill>
-        {m.importance === "high" && (
-          <HueTag hue="peach">{t("messages.detail.highImportance")}</HueTag>
-        )}
-        {m.snoozedUntil && (
-          <HueTag hue="lilac">
-            {t("mailbox.snooze.untilBadge", { time: fmt.short(m.snoozedUntil) })}
-          </HueTag>
-        )}
-        {m.digested && m.direction === "inbound" && (
-          <HueTag tone="neutral">{t("messages.detail.digested")}</HueTag>
-        )}
-      </div>
-
-      {m.summary && (
-        <Section title={t("messages.detail.aiSummary")}>
-          <p className="m-0 rounded-inner bg-glaze-soft p-4 text-[14px] leading-6 text-glaze-ink">
-            {m.summary}
-          </p>
-        </Section>
-      )}
-
-      {shown.length > 0 && (
-        <Section title={t("messages.detail.keyInfo")}>
-          <div className="grid grid-cols-2 gap-2.5">
-            {shown.map(([label, value]) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => copyFact(label, value)}
-                className="group flex cursor-pointer flex-col items-start rounded-inner bg-glaze-active-bg px-3.5 py-3 text-left transition-colors outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-glaze-accent"
-              >
-                <span className="flex w-full items-center justify-between text-[11px] font-semibold text-glaze-active-icon">
-                  <span>{label}</span>
-                  <Copy
-                    size={12}
-                    weight="bold"
-                    className="opacity-60 group-hover:opacity-100"
-                    aria-hidden="true"
-                  />
-                </span>
-                <span className="mt-0.5 font-glaze-mono text-[14px] font-bold text-glaze-active-fg tabular-nums [overflow-wrap:anywhere]">
-                  {value}
-                </span>
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {/* AI Smart Reply */}
-      {m.direction === "inbound" && <AiReplyCard m={m} onOpenCompose={onOpenCompose} />}
-
       {/* Sanitized Mail Body & Attachments */}
       <MailBodySection
         key={m.id}
@@ -496,6 +464,9 @@ function DetailBody({
         fallbackText={m.snippet ?? m.summary}
       />
 
+      {/* AI Smart Reply */}
+      {m.direction === "inbound" && <AiReplyCard m={m} onOpenCompose={onOpenCompose} />}
+
       {/* Conversation Thread */}
       <ThreadSection
         threadId={m.threadId}
@@ -503,95 +474,230 @@ function DetailBody({
         onSelectMessage={onSelectThreadMessage}
       />
 
-      {/* AI Triage Correction */}
-      {m.direction === "inbound" && <FeedbackSection m={m} />}
-
-      {m.direction === "inbound" && (
-        <Section title={t("messages.detail.decision")}>
-          <div className="rounded-inner bg-glaze-soft px-4 py-3 text-[13.5px] text-glaze-ink">
-            <span className="font-semibold">{storedActionLabel(m.action)}</span> ·{" "}
-            {m.decisionReason}
-          </div>
-        </Section>
-      )}
-
-      {m.direction === "inbound" && (
-        <Section title={t("messages.detail.trace")}>
-          <div className="rounded-inner bg-glaze-soft px-4 py-3 text-[13px] text-glaze-label">
-            <div className="font-medium text-glaze-ink">
-              {pathLabel(m.path)}
-              {m.trace?.escalation
-                ? ` · ${t("messages.detail.escalationReason", { reason: m.trace.escalation })}`
-                : ""}
-            </div>
-            {steps.length > 0 && (
-              <ol className="m-0 mt-2.5 flex list-none flex-col gap-2 p-0">
-                {steps.map((st, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: step order is fixed
-                  <li key={i} className="flex flex-wrap items-center gap-2">
-                    <span className="font-glaze-mono text-[12px] text-glaze-subtle">{i + 1}.</span>
-                    <span className="font-medium text-glaze-ink">{pathLabel(st.classifier)}</span>
-                    {st.ok ? (
-                      <>
-                        {st.category && (
-                          <HueTag hue={categoryHue(st.category)} size="sm">
-                            {t(`domain.categories.${st.category}`)}
-                          </HueTag>
-                        )}
-                        {st.confidence != null && (
-                          <span className="font-glaze-mono text-[12px] text-glaze-muted">
-                            {t("messages.detail.confidence", {
-                              value: formatPercent(st.confidence, locale),
-                            })}
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <StatusPill status="error" size="sm">
-                        {t("messages.detail.stepFailed", {
-                          error: st.error || t("common.unknownError"),
-                        })}
-                      </StatusPill>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
-        </Section>
-      )}
-
-      <Section title={t("messages.detail.metadata")}>
-        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-inner bg-glaze-soft p-4 text-[13px]">
-          <dt className="font-medium text-glaze-muted">{t("messages.detail.from")}</dt>
-          <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">{senderOf(m)}</dd>
-          <dt className="font-medium text-glaze-muted">{t("messages.detail.to")}</dt>
-          <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">{m.toAddress}</dd>
-          {m.cc.length > 0 && (
-            <>
-              <dt className="font-medium text-glaze-muted">{t("mailbox.compose.ccLabel")}</dt>
-              <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">
-                {m.cc.map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(", ")}
-              </dd>
-            </>
-          )}
-          <dt className="font-medium text-glaze-muted">
-            {m.direction === "outbound" ? t("outbox.sentAtLabel") : t("messages.detail.receivedAt")}
-          </dt>
-          <dd className="m-0 font-glaze-mono text-glaze-ink">{fmt.full(m.receivedAt)}</dd>
-          {m.direction === "inbound" && (
-            <>
-              <dt className="font-medium text-glaze-muted">{t("messages.detail.authResult")}</dt>
-              <dd className="m-0 text-glaze-ink">
-                {(["spf", "dkim", "dmarc"] as const)
-                  .map((k) => `${k.toUpperCase()} ${authLabel(m.auth[k])}`)
-                  .join(" · ")}
-              </dd>
-            </>
-          )}
-        </dl>
-      </Section>
+      {/* Secondary Details (Default Collapsed) */}
+      <div className="flex flex-col gap-2.5">
+        {showAiInsights && <AiInsightsCard m={m} shown={shown} onCopyFact={copyFact} />}
+        <MetadataCard m={m} />
+      </div>
     </>
+  );
+}
+
+function CollapsibleCard({
+  title,
+  icon,
+  preview,
+  children,
+}: {
+  title: string;
+  icon?: ReactNode;
+  preview?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <details className="glaze-disclosure rounded-inner border border-glaze-line/60 bg-glaze-soft">
+      <summary className="rounded-inner px-4 py-3 text-[13px] outline-none transition-colors hover:bg-glaze-soft-hover/70 focus-visible:ring-2 focus-visible:ring-glaze-accent focus-visible:ring-inset">
+        {icon}
+        <span className="font-semibold text-glaze-ink">{title}</span>
+        {preview && (
+          <span className="ml-auto truncate text-[12px] text-glaze-muted">{preview}</span>
+        )}
+      </summary>
+      <div className="border-t border-glaze-divider/80 px-4 py-3.5">{children}</div>
+    </details>
+  );
+}
+
+function AiInsightsCard({
+  m,
+  shown,
+  onCopyFact,
+}: {
+  m: V1MessageDetailDto;
+  shown: [string, string][];
+  onCopyFact: (label: string, value: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = resolveLocale(i18n.language);
+  const steps = m.trace?.steps ?? [];
+
+  const preview =
+    m.direction === "inbound"
+      ? `${storedActionLabel(m.action)} · ${pathLabel(m.path)}`
+      : m.summary
+        ? t("messages.detail.aiSummary")
+        : undefined;
+
+  return (
+    <CollapsibleCard
+      title={t("messages.detail.aiCardTitle")}
+      icon={
+        <Sparkle
+          size={14}
+          weight="fill"
+          className="shrink-0 text-glaze-active-icon"
+          aria-hidden="true"
+        />
+      }
+      preview={preview}
+    >
+      <div className="divide-y divide-glaze-divider/70">
+        {m.summary && (
+          <div className="py-3 first:pt-0 last:pb-0">
+            <div className="mb-1.5 text-[11.5px] font-semibold text-glaze-subtle">
+              {t("messages.detail.aiSummary")}
+            </div>
+            <p className="m-0 text-[13.5px] leading-6 text-glaze-ink">{m.summary}</p>
+          </div>
+        )}
+
+        {shown.length > 0 && (
+          <div className="py-3 first:pt-0 last:pb-0">
+            <div className="mb-2 text-[11.5px] font-semibold text-glaze-subtle">
+              {t("messages.detail.keyInfo")}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {shown.map(([label, value]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => onCopyFact(label, value)}
+                  className="group flex cursor-pointer flex-col items-start rounded-inner bg-glaze-active-bg px-3.5 py-2.5 text-left transition-colors outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-glaze-accent"
+                >
+                  <span className="flex w-full items-center justify-between text-[11px] font-semibold text-glaze-active-icon">
+                    <span>{label}</span>
+                    <Copy
+                      size={12}
+                      weight="bold"
+                      className="opacity-60 group-hover:opacity-100"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className="mt-0.5 font-glaze-mono text-[14px] font-bold text-glaze-active-fg tabular-nums [overflow-wrap:anywhere]">
+                    {value}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {m.direction === "inbound" && (
+          <div className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
+            <div>
+              <div className="mb-1 text-[11.5px] font-semibold text-glaze-subtle">
+                {t("messages.detail.decision")}
+              </div>
+              <div className="text-[13px] text-glaze-ink">
+                <span className="font-semibold">{storedActionLabel(m.action)}</span> ·{" "}
+                {m.decisionReason}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 text-[11.5px] font-semibold text-glaze-subtle">
+                {t("messages.detail.trace")}
+              </div>
+              <div className="text-[13px] text-glaze-label">
+                <div className="font-medium text-glaze-ink">
+                  {pathLabel(m.path)}
+                  {m.trace?.escalation
+                    ? ` · ${t("messages.detail.escalationReason", { reason: m.trace.escalation })}`
+                    : ""}
+                </div>
+                {steps.length > 0 && (
+                  <ol className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+                    {steps.map((st, i) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: step order is fixed
+                      <li key={i} className="flex flex-wrap items-center gap-2">
+                        <span className="font-glaze-mono text-[12px] text-glaze-subtle">
+                          {i + 1}.
+                        </span>
+                        <span className="font-medium text-glaze-ink">
+                          {pathLabel(st.classifier)}
+                        </span>
+                        {st.ok ? (
+                          <>
+                            {st.category && (
+                              <HueTag hue={categoryHue(st.category)} size="sm">
+                                {t(`domain.categories.${st.category}`)}
+                              </HueTag>
+                            )}
+                            {st.confidence != null && (
+                              <span className="font-glaze-mono text-[12px] text-glaze-muted">
+                                {t("messages.detail.confidence", {
+                                  value: formatPercent(st.confidence, locale),
+                                })}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <StatusPill status="error" size="sm">
+                            {t("messages.detail.stepFailed", {
+                              error: st.error || t("common.unknownError"),
+                            })}
+                          </StatusPill>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {m.direction === "inbound" && (
+          <div className="py-3 first:pt-0 last:pb-0">
+            <div className="mb-2 text-[11.5px] font-semibold text-glaze-subtle">
+              {t("mailbox.feedback.sectionTitle")}
+            </div>
+            <FeedbackPanel m={m} />
+          </div>
+        )}
+      </div>
+    </CollapsibleCard>
+  );
+}
+
+function MetadataCard({ m }: { m: V1MessageDetailDto }) {
+  const { t } = useTranslation();
+  const fmt = useDateFormat();
+
+  return (
+    <CollapsibleCard
+      title={t("messages.detail.metadata")}
+      preview={<span className="font-glaze-mono">{fmt.short(m.receivedAt)}</span>}
+    >
+      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
+        <dt className="font-medium text-glaze-muted">{t("messages.detail.from")}</dt>
+        <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">{senderOf(m)}</dd>
+        <dt className="font-medium text-glaze-muted">{t("messages.detail.to")}</dt>
+        <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">{m.toAddress}</dd>
+        {m.cc.length > 0 && (
+          <>
+            <dt className="font-medium text-glaze-muted">{t("mailbox.compose.ccLabel")}</dt>
+            <dd className="m-0 text-glaze-ink [overflow-wrap:anywhere]">
+              {m.cc.map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(", ")}
+            </dd>
+          </>
+        )}
+        <dt className="font-medium text-glaze-muted">
+          {m.direction === "outbound" ? t("outbox.sentAtLabel") : t("messages.detail.receivedAt")}
+        </dt>
+        <dd className="m-0 font-glaze-mono text-glaze-ink">{fmt.full(m.receivedAt)}</dd>
+        {m.direction === "inbound" && (
+          <>
+            <dt className="font-medium text-glaze-muted">{t("messages.detail.authResult")}</dt>
+            <dd className="m-0 text-glaze-ink">
+              {(["spf", "dkim", "dmarc"] as const)
+                .map((k) => `${k.toUpperCase()} ${authLabel(m.auth[k])}`)
+                .join(" · ")}
+            </dd>
+          </>
+        )}
+      </dl>
+    </CollapsibleCard>
   );
 }
 
@@ -645,86 +751,90 @@ function AiReplyCard({
   const tones: AiTone[] = ["professional", "concise", "friendly"];
 
   return (
-    <Section title={t("mailbox.aiReply.sectionTitle")}>
-      <div className="flex flex-col gap-2.5 rounded-inner border border-glaze-line/70 bg-glaze-soft p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                [t("mailbox.aiReply.quickAck"), "礼貌确认已收到邮件，告知会尽快处理"],
-                [t("mailbox.aiReply.quickAccept"), "同意对方的提议与安排，并礼貌确认"],
-                [t("mailbox.aiReply.quickDecline"), "礼貌且得体地婉拒，感谢对方来信"],
-              ] as const
-            ).map(([label, prompt]) => (
-              <button
-                key={label}
-                type="button"
-                disabled={aiDraft.isPending}
-                onClick={() => void generate(prompt)}
-                className="cursor-pointer rounded-full bg-glaze-pill px-2.5 py-1 text-[11.5px] font-semibold text-glaze-label transition-colors hover:bg-glaze-active-bg hover:text-glaze-active-fg disabled:opacity-50"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1">
-            {tones.map((tn) => (
-              <button
-                key={tn}
-                type="button"
-                aria-pressed={tone === tn}
-                onClick={() => setTone(tn)}
-                className={cn(
-                  "cursor-pointer rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors",
-                  tone === tn
-                    ? "bg-glaze-active-bg text-glaze-active-fg"
-                    : "text-glaze-subtle hover:text-glaze-ink",
-                )}
-              >
-                {t(`mailbox.aiReply.tones.${tn}`)}
-              </button>
-            ))}
-          </div>
+    <div className="flex flex-col gap-3 rounded-inner border border-glaze-line/70 bg-glaze-soft p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[12px] font-bold tracking-wide text-glaze-subtle uppercase">
+          <Sparkle size={14} weight="fill" className="text-glaze-active-icon" aria-hidden="true" />
+          <span>{t("mailbox.aiReply.sectionTitle")}</span>
         </div>
 
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void generate();
-          }}
-        >
-          <label htmlFor={inputId} className="sr-only">
-            {t("mailbox.aiReply.sectionTitle")}
-          </label>
-          <Input
-            id={inputId}
-            name="instruction"
-            surface="white"
-            value={instruction}
-            placeholder={t("mailbox.aiReply.placeholder")}
-            onChange={(e) => setInstruction(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && e.nativeEvent.isComposing) {
-                e.preventDefault();
-              }
-            }}
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            disabled={aiDraft.isPending || !instruction.trim()}
-          >
-            <Sparkle size={14} weight="fill" aria-hidden="true" />
-            {aiDraft.isPending
-              ? t("mailbox.aiReply.generatingBtn")
-              : t("mailbox.aiReply.generateBtn")}
-          </Button>
-        </form>
+        <div className="inline-flex items-center gap-0.5 rounded-full bg-glaze-pill p-0.5">
+          {tones.map((tn) => (
+            <button
+              key={tn}
+              type="button"
+              aria-pressed={tone === tn}
+              onClick={() => setTone(tn)}
+              className={cn(
+                "cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors",
+                tone === tn
+                  ? "bg-glaze-popup text-glaze-ink shadow-xs"
+                  : "text-glaze-subtle hover:text-glaze-ink",
+              )}
+            >
+              {t(`mailbox.aiReply.tones.${tn}`)}
+            </button>
+          ))}
+        </div>
       </div>
-    </Section>
+
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void generate();
+        }}
+      >
+        <label htmlFor={inputId} className="sr-only">
+          {t("mailbox.aiReply.sectionTitle")}
+        </label>
+        <Input
+          id={inputId}
+          name="instruction"
+          surface="white"
+          value={instruction}
+          placeholder={t("mailbox.aiReply.placeholder")}
+          onChange={(e) => setInstruction(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && e.nativeEvent.isComposing) {
+              e.preventDefault();
+            }
+          }}
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          className="shrink-0"
+          disabled={aiDraft.isPending || !instruction.trim()}
+        >
+          <Sparkle size={14} weight="fill" aria-hidden="true" />
+          {aiDraft.isPending
+            ? t("mailbox.aiReply.generatingBtn")
+            : t("mailbox.aiReply.generateBtn")}
+        </Button>
+      </form>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {(
+          [
+            [t("mailbox.aiReply.quickAck"), "礼貌确认已收到邮件，告知会尽快处理"],
+            [t("mailbox.aiReply.quickAccept"), "同意对方的提议与安排，并礼貌确认"],
+            [t("mailbox.aiReply.quickDecline"), "礼貌且得体地婉拒，感谢对方来信"],
+          ] as const
+        ).map(([label, prompt]) => (
+          <button
+            key={label}
+            type="button"
+            disabled={aiDraft.isPending}
+            onClick={() => void generate(prompt)}
+            className="cursor-pointer rounded-full border border-glaze-line/70 bg-glaze-popup/80 px-2.5 py-1 text-[11.5px] font-medium text-glaze-label transition-colors hover:border-glaze-accent/40 hover:bg-glaze-active-bg hover:text-glaze-active-fg disabled:opacity-50"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -801,10 +911,10 @@ function MailBodySection({
           {mode === "html" && hasHtml ? (
             <div
               ref={htmlContainerRef}
-              className="max-h-[420px] overflow-auto rounded-inner border border-glaze-line/60 bg-glaze-popup p-4 text-[13.5px] leading-6 text-glaze-ink [&_a]:text-glaze-active-icon [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-glaze-line [&_blockquote]:pl-3 [&_img]:max-w-full [&_pre]:overflow-x-auto"
+              className="max-h-[460px] overflow-auto rounded-inner border border-glaze-line/60 bg-glaze-popup p-4 text-[13.5px] leading-6 text-glaze-ink [&_a]:text-glaze-active-icon [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-glaze-line [&_blockquote]:pl-3 [&_img]:max-w-full [&_pre]:overflow-x-auto"
             />
           ) : (
-            <pre className="m-0 max-h-[420px] overflow-auto rounded-inner bg-glaze-soft p-4 font-sans text-[13.5px] leading-6 whitespace-pre-wrap text-glaze-ink [overflow-wrap:anywhere]">
+            <pre className="m-0 max-h-[460px] overflow-auto rounded-inner bg-glaze-soft p-4 font-sans text-[13.5px] leading-6 whitespace-pre-wrap text-glaze-ink [overflow-wrap:anywhere]">
               {data?.text || fallbackText || t("mailbox.body.empty")}
             </pre>
           )}
@@ -896,7 +1006,7 @@ function ThreadSection({
   );
 }
 
-function FeedbackSection({ m }: { m: V1MessageDetailDto }) {
+function FeedbackPanel({ m }: { m: V1MessageDetailDto }) {
   const { t } = useTranslation();
   const toast = useToast();
   const groupId = useId();
@@ -927,69 +1037,67 @@ function FeedbackSection({ m }: { m: V1MessageDetailDto }) {
   }
 
   return (
-    <Section title={t("mailbox.feedback.sectionTitle")}>
-      <div className="flex flex-col gap-3 rounded-inner bg-glaze-soft p-3.5">
-        <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
-          <legend className="mb-1 text-[12.5px] text-glaze-muted">
-            {t("mailbox.feedback.desc")}
-          </legend>
-          {(
-            [
-              ["none", t("mailbox.feedback.ruleNone")],
-              ["domain", t("mailbox.feedback.bindDomainRule")],
-              ["address", t("mailbox.feedback.bindAddressRule")],
-            ] as const
-          ).map(([val, label]) => {
-            const radioId = `${groupId}-${val}`;
-            return (
-              <div key={val} className="flex items-center gap-2">
-                <input
-                  id={radioId}
-                  type="radio"
-                  name={`rule-scope-${groupId}`}
-                  value={val}
-                  checked={ruleScope === val}
-                  onChange={() => setRuleScope(val)}
-                  className="h-3.5 w-3.5 cursor-pointer accent-glaze-accent"
-                />
-                <label htmlFor={radioId} className="cursor-pointer text-[12.5px] text-glaze-ink">
-                  {label}
-                </label>
-              </div>
-            );
-          })}
-        </fieldset>
+    <div className="flex flex-col gap-3">
+      <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
+        <legend className="mb-1 text-[12.5px] text-glaze-muted">
+          {t("mailbox.feedback.desc")}
+        </legend>
+        {(
+          [
+            ["none", t("mailbox.feedback.ruleNone")],
+            ["domain", t("mailbox.feedback.bindDomainRule")],
+            ["address", t("mailbox.feedback.bindAddressRule")],
+          ] as const
+        ).map(([val, label]) => {
+          const radioId = `${groupId}-${val}`;
+          return (
+            <div key={val} className="flex items-center gap-2">
+              <input
+                id={radioId}
+                type="radio"
+                name={`rule-scope-${groupId}`}
+                value={val}
+                checked={ruleScope === val}
+                onChange={() => setRuleScope(val)}
+                className="h-3.5 w-3.5 cursor-pointer accent-glaze-accent"
+              />
+              <label htmlFor={radioId} className="cursor-pointer text-[12.5px] text-glaze-ink">
+                {label}
+              </label>
+            </div>
+          );
+        })}
+      </fieldset>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={m.action === "forward" ? "primary" : "secondary"}
-            size="sm"
-            disabled={feedback.isPending}
-            onClick={() => void applyFeedback("forward")}
-          >
-            {t("mailbox.feedback.moveToFocus")}
-          </Button>
-          <Button
-            type="button"
-            variant={m.action === "digest" ? "primary" : "secondary"}
-            size="sm"
-            disabled={feedback.isPending}
-            onClick={() => void applyFeedback("digest")}
-          >
-            {t("mailbox.feedback.moveToDigest")}
-          </Button>
-          <Button
-            type="button"
-            variant={m.action === "quarantine" ? "danger" : "secondary"}
-            size="sm"
-            disabled={feedback.isPending}
-            onClick={() => void applyFeedback("quarantine")}
-          >
-            {t("mailbox.feedback.moveToQuarantine")}
-          </Button>
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant={m.action === "forward" ? "primary" : "secondary"}
+          size="sm"
+          disabled={feedback.isPending}
+          onClick={() => void applyFeedback("forward")}
+        >
+          {t("mailbox.feedback.moveToFocus")}
+        </Button>
+        <Button
+          type="button"
+          variant={m.action === "digest" ? "primary" : "secondary"}
+          size="sm"
+          disabled={feedback.isPending}
+          onClick={() => void applyFeedback("digest")}
+        >
+          {t("mailbox.feedback.moveToDigest")}
+        </Button>
+        <Button
+          type="button"
+          variant={m.action === "quarantine" ? "danger" : "secondary"}
+          size="sm"
+          disabled={feedback.isPending}
+          onClick={() => void applyFeedback("quarantine")}
+        >
+          {t("mailbox.feedback.moveToQuarantine")}
+        </Button>
       </div>
-    </Section>
+    </div>
   );
 }
