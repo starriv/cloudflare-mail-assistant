@@ -1,6 +1,5 @@
 import {
   ArrowCounterClockwise,
-  Cloud,
   Database,
   Desktop,
   EnvelopeSimple,
@@ -22,7 +21,6 @@ import { useRules, useSettings } from "@/api";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { InfoTip } from "@/components/info-tip";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { HueTag } from "@/components/ui/hue-tag";
 import { Input } from "@/components/ui/input";
@@ -62,7 +60,6 @@ const toNumber = (v: number | null) => (v !== null && Number.isFinite(v) ? v : N
 const SECTION_ICONS: Record<SettingsSection, PhosphorIcon> = {
   delivery: EnvelopeSimple,
   ai: Sparkle,
-  gateway: Cloud,
   telegram: TelegramLogo,
   tokens: Key,
   system: Database,
@@ -464,47 +461,6 @@ export function SettingsPage() {
                 rulesDraft={rulesDraft}
                 headerMeta={headerMeta}
               />
-            )}
-
-            {section === "gateway" && (
-              <Tile size="f" tone="white" aria-labelledby="h-gateway" className="gap-5">
-                <SectionHeader
-                  headingId="h-gateway"
-                  title={t("settings.gatewayTitle")}
-                  description={t("settings.gatewaySectionDesc")}
-                  trailing={headerMeta}
-                />
-
-                <div className="grid grid-cols-1 items-start gap-5 sm:grid-cols-2">
-                  <Field invalid={Boolean(e.aiGatewayId)}>
-                    <FieldLabel htmlFor="settings-gateway-id">{t("settings.gatewayId")}</FieldLabel>
-                    <FieldDescription>{t("settings.gatewayDesc")}</FieldDescription>
-                    <Input
-                      id="settings-gateway-id"
-                      value={d.aiGatewayId}
-                      placeholder="mail-assistant"
-                      spellCheck={false}
-                      aria-invalid={e.aiGatewayId ? true : undefined}
-                      onChange={(ev) => set("aiGatewayId", ev.target.value)}
-                    />
-                    {e.aiGatewayId && (
-                      <p role="alert" className="m-0 text-[12px] font-medium text-glaze-danger-fg">
-                        {e.aiGatewayId}
-                      </p>
-                    )}
-                  </Field>
-
-                  <div className="pt-1 sm:pt-6">
-                    <Checkbox
-                      checked={d.aiGatewayCollectLog}
-                      disabled={!d.aiGatewayId}
-                      onCheckedChange={(checked) => set("aiGatewayCollectLog", Boolean(checked))}
-                      label={t("settings.collectLog")}
-                      description={t("settings.collectLogDesc")}
-                    />
-                  </div>
-                </div>
-              </Tile>
             )}
 
             {section === "telegram" && (

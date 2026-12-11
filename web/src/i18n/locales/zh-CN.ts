@@ -292,7 +292,6 @@ export const zhCN = {
     nav: {
       delivery: "邮件投递",
       ai: "AI 设置",
-      gateway: "AI Gateway",
       telegram: "Telegram",
       tokens: "设备令牌",
       system: "数据与环境",
@@ -301,7 +300,7 @@ export const zhCN = {
     unsavedDotLabel: "有未保存修改",
     errorDotLabel: "存在填写错误",
     restoreSectionDefaults: "恢复本组默认",
-    aiTabModels: "模型与引擎",
+    aiTabModels: "模型与网关",
     preferencesTitle: "界面偏好",
     preferencesDesc: "语言与主题仅保存在当前浏览器并即时生效。",
     languageLabel: "界面语言",
@@ -318,7 +317,7 @@ export const zhCN = {
     deliveryForward: "仅转发原邮件",
     senderName: "发件人显示名称",
     aiTitle: "AI 设置",
-    aiDesc: "管理分类模型、发件人规则、分类提示词与复核阈值。",
+    aiDesc: "管理分类模型、AI Gateway、发件人规则、分类提示词与复核阈值。",
     classifierMode: "分类引擎模式",
     classifierTip:
       "双层模式：快速提取模型初筛，疑难或高风险邮件自动升级大模型复核，兼顾速度与准确率。",

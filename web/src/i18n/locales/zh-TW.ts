@@ -294,7 +294,6 @@ export const zhTW: TranslationDict = {
     nav: {
       delivery: "郵件投遞",
       ai: "AI 設定",
-      gateway: "AI Gateway",
       telegram: "Telegram",
       tokens: "裝置權杖",
       system: "資料與環境",
@@ -303,7 +302,7 @@ export const zhTW: TranslationDict = {
     unsavedDotLabel: "有未儲存變更",
     errorDotLabel: "存在填寫錯誤",
     restoreSectionDefaults: "恢復本組預設",
-    aiTabModels: "模型與引擎",
+    aiTabModels: "模型與閘道",
     preferencesTitle: "介面偏好",
     preferencesDesc: "語言與主題僅儲存在目前瀏覽器並即時生效。",
     languageLabel: "介面語言",
@@ -320,7 +319,7 @@ export const zhTW: TranslationDict = {
     deliveryForward: "僅轉寄原郵件",
     senderName: "寄件者顯示名稱",
     aiTitle: "AI 設定",
-    aiDesc: "管理分類模型、寄件者規則、分類提示詞與複核閾值。",
+    aiDesc: "管理分類模型、AI Gateway、寄件者規則、分類提示詞與複核閾值。",
     classifierMode: "分類引擎模式",
     classifierTip:
       "雙層模式：快速擷取模型初篩，疑難或高風險郵件自動升級大模型複核，兼顧速度與準確率。",

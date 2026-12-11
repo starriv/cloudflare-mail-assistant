@@ -13,6 +13,7 @@ import { Fieldset, FieldsetLegend } from "@/components/ui/fieldset";
 import { Input } from "@/components/ui/input";
 import { NumberField } from "@/components/ui/number-field";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
+import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { Tile } from "@/components/ui/tile";
 import type { FieldErrors, PolicyDraft } from "@/features/policy/use-policy-draft";
@@ -213,6 +214,54 @@ export function AiSettingsPanel({
               <option value="@cf/cloudflare/clairic" />
               <option value="@cf/cloudflare/clairic-flash" />
             </datalist>
+
+            <Separator />
+
+            <section className="flex flex-col gap-4" aria-labelledby="h-ai-gateway">
+              <div className="flex flex-col gap-0.5">
+                <h3
+                  id="h-ai-gateway"
+                  className="m-0 font-glaze-display text-[15px] font-extrabold text-glaze-ink"
+                >
+                  {t("settings.gatewayTitle")}
+                </h3>
+                <p className="m-0 text-[12.5px] text-glaze-muted">
+                  {t("settings.gatewaySectionDesc")}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 items-start gap-5 sm:grid-cols-2">
+                <Field invalid={Boolean(settingsErrors.aiGatewayId)}>
+                  <FieldLabel htmlFor="settings-gateway-id">{t("settings.gatewayId")}</FieldLabel>
+                  <FieldDescription>{t("settings.gatewayDesc")}</FieldDescription>
+                  <Input
+                    id="settings-gateway-id"
+                    value={settings.aiGatewayId}
+                    placeholder="mail-assistant"
+                    spellCheck={false}
+                    aria-invalid={settingsErrors.aiGatewayId ? true : undefined}
+                    onChange={(ev) => onSettingsChange("aiGatewayId", ev.target.value)}
+                  />
+                  {settingsErrors.aiGatewayId && (
+                    <p role="alert" className="m-0 text-[12px] font-medium text-glaze-danger-fg">
+                      {settingsErrors.aiGatewayId}
+                    </p>
+                  )}
+                </Field>
+
+                <div className="pt-1 sm:pt-6">
+                  <Checkbox
+                    checked={settings.aiGatewayCollectLog}
+                    disabled={!settings.aiGatewayId}
+                    onCheckedChange={(checked) =>
+                      onSettingsChange("aiGatewayCollectLog", Boolean(checked))
+                    }
+                    label={t("settings.collectLog")}
+                    description={t("settings.collectLogDesc")}
+                  />
+                </div>
+              </div>
+            </section>
           </div>
         )}
 

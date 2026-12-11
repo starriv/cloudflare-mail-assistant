@@ -4,7 +4,6 @@ import type { FieldErrors } from "@/features/policy/use-policy-draft";
 export const SETTINGS_SECTIONS = [
   "delivery",
   "ai",
-  "gateway",
   "telegram",
   "tokens",
   "system",
@@ -22,8 +21,15 @@ export const DEFAULT_AI_TAB: AiTab = "models";
 
 const SECTION_FIELDS: Record<SettingsSection, readonly (keyof Settings)[]> = {
   delivery: ["immediateDelivery", "senderName"],
-  ai: ["classifierMode", "llmModel", "clairicModel", "maxBodyChars", "clairicMaxBodyChars"],
-  gateway: ["aiGatewayId", "aiGatewayCollectLog"],
+  ai: [
+    "classifierMode",
+    "llmModel",
+    "clairicModel",
+    "maxBodyChars",
+    "clairicMaxBodyChars",
+    "aiGatewayId",
+    "aiGatewayCollectLog",
+  ],
   telegram: ["telegramSummaries", "telegramDigests", "telegramQuiet"],
   tokens: [],
   system: ["retentionDays"],
@@ -32,6 +38,7 @@ const SECTION_FIELDS: Record<SettingsSection, readonly (keyof Settings)[]> = {
 
 export function parseSettingsSection(search: string): SettingsSection {
   const raw = new URLSearchParams(search).get("section");
+  if (raw === "gateway") return "ai";
   if (raw && (SETTINGS_SECTIONS as readonly string[]).includes(raw)) {
     return raw as SettingsSection;
   }
