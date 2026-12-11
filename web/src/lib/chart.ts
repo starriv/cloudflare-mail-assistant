@@ -16,7 +16,7 @@ export function dailyRows(
   const rows = new Map<string, DayRow>();
   for (let i = days - 1; i >= 0; i--) {
     const day = dayKey(new Date(now - i * DAY_MS));
-    rows.set(day, { day, forward: 0, digest: 0, quarantine: 0, total: 0 });
+    rows.set(day, { day, forward: 0, inbox: 0, quarantine: 0, total: 0 });
   }
   for (const r of daily) {
     const row = rows.get(r.day);

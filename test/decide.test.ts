@@ -30,7 +30,7 @@ describe("ruleDecision", () => {
 });
 
 describe("aiDecision", () => {
-  it("高把握的垃圾隔离，低把握的进日报", () => {
+  it("高把握的垃圾隔离，低把握的进普通收件", () => {
     expect(
       aiDecision(classification({ category: "spam", confidence: 0.95 }), signals(), cfg, null)
         .action,
@@ -38,7 +38,7 @@ describe("aiDecision", () => {
     expect(
       aiDecision(classification({ category: "phishing", confidence: 0.5 }), signals(), cfg, null)
         .action,
-    ).toBe("digest");
+    ).toBe("inbox");
   });
 
   it("白名单发件人不会被隔离", () => {
@@ -64,9 +64,25 @@ describe("aiDecision", () => {
     );
   });
 
-  it("普通通知、订阅、推广进日报", () => {
+  it("普通通知、订阅、推广静默进普通收件，需要本人跟进时动态升为重点", () => {
     for (const category of ["notification", "newsletter", "promotion", "transaction"] as const) {
-      expect(aiDecision(classification({ category }), signals(), cfg, null).action).toBe("digest");
+      expect(aiDecision(classification({ category }), signals(), cfg, null).action).toBe("inbox");
     }
+    expect(
+      aiDecision(
+        classification({ category: "notification", needsFollowUp: true }),
+        signals(),
+        cfg,
+        null,
+      ).action,
+    ).toBe("forward");
+    expect(
+      aiDecision(
+        classification({ category: "promotion", needsFollowUp: true }),
+        signals(),
+        cfg,
+        null,
+      ).action,
+    ).toBe("inbox");
   });
 });

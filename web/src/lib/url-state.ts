@@ -84,10 +84,11 @@ function subscribe(onChange: () => void): () => void {
 const getSearch = () => window.location.search;
 const getPath = () => window.location.pathname;
 
-export type Page = "overview" | "messages" | "sent" | "rules" | "settings";
+export type Page = "overview" | "glance" | "messages" | "sent" | "rules" | "settings";
 
 export const PAGE_PATH: Record<Page, string> = {
   overview: "/dashboard/",
+  glance: "/dashboard/glance",
   messages: "/dashboard/messages",
   sent: "/dashboard/sent",
   rules: "/dashboard/rules",
@@ -96,6 +97,7 @@ export const PAGE_PATH: Record<Page, string> = {
 
 export function pageOf(pathname: string): Page {
   const p = pathname.replace(/\/+$/, "");
+  if (p === "/dashboard/glance") return "glance";
   if (p === "/dashboard/messages") return "messages";
   if (p === "/dashboard/sent") return "sent";
   if (p === "/dashboard/rules") return "rules";
@@ -206,8 +208,8 @@ export function parseMailboxState(search: string): MailboxViewState {
   const mappedLegacy: InboundMailboxView | "" =
     legacyAction === "forward"
       ? "focus"
-      : legacyAction === "digest"
-        ? "digest"
+      : legacyAction === "inbox"
+        ? "inbox"
         : legacyAction === "quarantine"
           ? "quarantine"
           : "";

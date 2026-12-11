@@ -14,6 +14,9 @@ import {
   useViewState,
 } from "@/lib/url-state";
 
+const GlancePage = lazy(() =>
+  import("@/features/glance/glance-page").then((m) => ({ default: m.GlancePage })),
+);
 const MessagesPage = lazy(() =>
   import("@/features/messages/messages-page").then((m) => ({ default: m.MessagesPage })),
 );
@@ -66,6 +69,7 @@ export function App() {
             </Tile>
           }
         >
+          {page === "glance" ? <GlancePage /> : null}
           {page === "messages" ? <MessagesPage /> : null}
           {page === "sent" ? <SentPage /> : null}
           {page === "settings" ? <SettingsPage /> : null}

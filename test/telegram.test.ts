@@ -2,30 +2,21 @@ import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config";
 import type { TelegramStatusResponse } from "../src/dashboard/contract";
 import { handleTelegramApi, type TelegramApiDeps } from "../src/dashboard/telegram-api";
-import type { MessageRecord } from "../src/domain/types";
 import { silentLogger } from "../src/lib/logger";
 import { parseMail } from "../src/mail/parse";
 import { broadcast, type NoticeChannel } from "../src/notify/channel";
 import { createChannels } from "../src/notify/factory";
-import { toDigestNotice, toSummaryNotice } from "../src/notify/notice";
+import { toSummaryNotice } from "../src/notify/notice";
 import { type SendMessageParams, TelegramApi, TelegramError } from "../src/notify/telegram/api";
 import { TelegramChannel } from "../src/notify/telegram/channel";
-import {
-  digestTemplate,
-  hashtag,
-  MAX_TEXT,
-  summaryTemplate,
-} from "../src/notify/telegram/templates";
+import { hashtag, MAX_TEXT, summaryTemplate } from "../src/notify/telegram/templates";
 import { handleEmail } from "../src/pipeline/handle-email";
-import { runDigest } from "../src/pipeline/run-digest";
 import { defaultSettings } from "../src/policy/defaults";
 import {
   CF_AUTH,
   classification,
   eml,
   FakeInbound,
-  FakeMailer,
-  MemoryStore,
   makeDeps,
   signals,
   testConfig,
@@ -150,81 +141,6 @@ describe("Telegram 摘要模板", () => {
   });
 });
 
-function rec(id: string, over: Partial<MessageRecord> = {}): MessageRecord {
-  return {
-    id,
-    receivedAt: "2026-11-30T10:00:00.000Z",
-    messageId: null,
-    fromAddress: "news@shop.com",
-    fromName: "Shop",
-    toAddress: "i@x.com",
-    subject: `主题 ${id}`,
-    category: "promotion",
-    importance: "low",
-    confidence: 0.9,
-    summary: "黑五折扣",
-    keyInfo: {},
-    action: "digest",
-    decisionSource: "ai",
-    decisionReason: "不紧急，收进日报",
-    auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: null },
-    classifierTrace: null,
-    rawKey: null,
-    digestedAt: null,
-    senderRuleId: null,
-    ...over,
-  };
-}
-
-describe("Telegram 日报模板", () => {
-  const now = new Date("2026-12-01T00:00:00Z");
-
-  it("分组列出待看和隔离，带计数和看板按钮", () => {
-    const n = toDigestNotice(
-      [
-        rec("1"),
-        rec("2", { category: "transaction", subject: "<订单>" }),
-        rec("3", { action: "quarantine", decisionReason: "AI 判为钓鱼" }),
-        rec("4", { action: "forward" }),
-      ],
-      now,
-      "Asia/Shanghai",
-    );
-    const m = digestTemplate(opts).render(n);
-    expect(m.text).toContain("<b>邮件日报 · 2026年12月1日</b>");
-    expect(m.text).toContain("待看 <b>2</b> · 隔离 <b>1</b> · 已即时推送 <b>1</b>");
-    expect(m.text).toContain("&lt;订单&gt;");
-    expect(m.text).toContain("原因：AI 判为钓鱼");
-    expect(m.text.indexOf("<b>交易</b>")).toBeLessThan(m.text.indexOf("<b>推广</b>"));
-    expect(m.text.endsWith("#日报")).toBe(true);
-    expect(m.buttons).toEqual([
-      { text: "打开看板", url: "https://assistant.example.com/dashboard/" },
-      {
-        text: "查看隔离区",
-        url: "https://assistant.example.com/dashboard/messages?action=quarantine",
-      },
-    ]);
-  });
-
-  it("每组只直接展示前 3 封，其余折叠", () => {
-    const items = Array.from({ length: 5 }, (_, i) => rec(String(i)));
-    const m = digestTemplate(opts).render(toDigestNotice(items, now, "Asia/Shanghai"));
-    expect(m.text).toContain("<blockquote expandable>另外 2 封");
-  });
-
-  it("条目太多时收缩到上限以内并说明剩余数量", () => {
-    const many = Array.from({ length: 300 }, (_, i) =>
-      rec(String(i), {
-        summary: "摘".repeat(100),
-        category: i % 2 ? "promotion" : "newsletter",
-      }),
-    );
-    const m = digestTemplate(opts).render(toDigestNotice(many, now, "Asia/Shanghai"));
-    expect(m.text.length).toBeLessThanOrEqual(MAX_TEXT);
-    expect(m.text).toMatch(/另有 \d+ 封没有列出/);
-  });
-});
-
 describe("TelegramApi", () => {
   it("错误信息不含令牌", async () => {
     const api = new TelegramApi(TOKEN, {
@@ -287,17 +203,15 @@ describe("TelegramApi", () => {
 });
 
 describe("渠道", () => {
-  it("按设置决定是否接受即时邮件和日报", async () => {
+  it("按设置决定是否接受重点邮件即时通知", async () => {
     const api = new RecordingApi();
     const ch = new TelegramChannel(api, {
       chatId: "42",
       summaries: true,
-      digests: false,
-      templates: { summary: summaryTemplate(opts), digest: digestTemplate(opts) },
+      templates: { summary: summaryTemplate(opts) },
     });
     const n = await notice();
     expect(ch.accepts(n)).toBe(true);
-    expect(ch.accepts(toDigestNotice([], new Date(), "Asia/Shanghai"))).toBe(false);
     await ch.send(n);
     expect(api.sent[0]).toMatchObject({
       chat_id: "42",
@@ -347,7 +261,7 @@ describe("流程接入", () => {
       name: "rec",
       accepts: () => true,
       send: async (n) => {
-        notices.push(n.kind === "summary" ? n.title : n.title);
+        notices.push(n.title);
       },
     };
     return { ch, notices };
@@ -379,7 +293,7 @@ describe("流程接入", () => {
     expect(deps2.mailer.sent).toHaveLength(1);
   });
 
-  it("收进日报和被规则隔离的邮件不推送", async () => {
+  it("普通收件和被规则隔离的邮件不推送", async () => {
     const { ch, notices } = recordingChannel();
     await handleEmail(new FakeInbound(eml()), makeDeps({ channels: [ch] }));
     await handleEmail(
@@ -387,21 +301,6 @@ describe("流程接入", () => {
       makeDeps({ channels: [ch] }),
     );
     expect(notices).toEqual([]);
-  });
-
-  it("日报发出后同步一份", async () => {
-    const { ch, notices } = recordingChannel();
-    const store = new MemoryStore();
-    await store.save(rec("1"));
-    await runDigest({
-      config: testConfig(),
-      mailer: new FakeMailer(),
-      channels: [ch],
-      store,
-      logger: silentLogger,
-      now: () => new Date("2026-12-01T00:00:00Z"),
-    });
-    expect(notices).toEqual(["邮件日报 2026年12月1日：1 封待看，0 封已隔离"]);
   });
 });
 
@@ -483,14 +382,6 @@ describe("Telegram 看板接口", () => {
       text: "复制验证码",
       copy_text: { text: "482913" },
     });
-  });
-
-  it("试发日报样例", async () => {
-    const { d, api } = deps();
-    const res = await handleTelegramApi("POST", "/telegram/test", post({ kind: "digest" }), d);
-    expect(res?.status).toBe(200);
-    expect(api.sent[0]?.text).toContain("<b>邮件日报 · ");
-    expect(api.sent[0]?.text).toContain("<blockquote expandable>另外 1 封");
   });
 
   it("试发失败时说明原因", async () => {

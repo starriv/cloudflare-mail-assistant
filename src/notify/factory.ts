@@ -3,16 +3,16 @@ import type { Settings } from "../policy/schema";
 import type { NoticeChannel } from "./channel";
 import { TelegramApi } from "./telegram/api";
 import { TelegramChannel } from "./telegram/channel";
-import { digestTemplate, summaryTemplate } from "./telegram/templates";
+import { summaryTemplate } from "./telegram/templates";
 
-type ChannelSettings = Pick<Settings, "telegramSummaries" | "telegramDigests" | "telegramQuiet">;
+type ChannelSettings = Pick<Settings, "telegramSummaries" | "telegramQuiet">;
 
 export function createChannels(
   config: Pick<Config, "telegram" | "dashboardUrl">,
   settings: ChannelSettings,
 ): NoticeChannel[] {
   const channels: NoticeChannel[] = [];
-  if (config.telegram && (settings.telegramSummaries || settings.telegramDigests)) {
+  if (config.telegram && settings.telegramSummaries) {
     channels.push(telegramChannel(config.telegram, config.dashboardUrl, settings));
   }
   return channels;
@@ -28,7 +28,6 @@ export function telegramChannel(
   return new TelegramChannel(api, {
     chatId: tg.chatId,
     summaries: settings.telegramSummaries,
-    digests: settings.telegramDigests,
-    templates: { summary: summaryTemplate(opts), digest: digestTemplate(opts) },
+    templates: { summary: summaryTemplate(opts) },
   });
 }

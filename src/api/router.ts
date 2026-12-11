@@ -1,6 +1,8 @@
 import { ClassificationError } from "../classify/runtime";
 import { handlePolicyApi, type PolicyApiDeps } from "../dashboard/policy-api";
 import type { ApiScope, DraftAttachment, MessageRecord } from "../domain/types";
+import type { GlanceRepository } from "../glance/repository";
+import { attachTodoSources, type GlanceService } from "../glance/service";
 import { domainOf } from "../lib/address";
 import type { Logger } from "../lib/logger";
 import { parseMailBody } from "../mail/parse";
@@ -41,9 +43,11 @@ import {
   CreateDraftSchema,
   CreateTokenSchema,
   FeedbackSchema,
+  PatchGlanceTodoSchema,
   PatchMessageSchema,
   parseSyncQuery,
   parseV1MessageQuery,
+  RefreshGlanceSchema,
   SendMailSchema,
   UpdateDraftSchema,
   UpsertDeviceSchema,
@@ -69,6 +73,8 @@ export interface V1ApiDeps {
   archive: RawArchive;
   mailer: Mailer;
   ai?: AiMailAssistant;
+  glance?: GlanceService;
+  glanceRepo?: GlanceRepository;
   policy?: PolicyApiDeps;
   sender: { address: string; name: string };
   destination: string;
@@ -228,6 +234,7 @@ async function dispatch(
       outboundMail: { enabled: true, provider: "cloudflare" },
       aiDraft: { enabled: Boolean(deps.ai) },
       aiPolish: { enabled: Boolean(deps.ai) },
+      aiGlance: { enabled: Boolean(deps.glance) },
       push: { devices: true },
       requestSigning: {
         version: SIG_VERSION,
@@ -553,15 +560,52 @@ async function dispatch(
     });
   }
 
-  // --- Digests ---
-  if (route === "/digests/latest" && method === "GET") {
+  // --- AI Glance ---
+  if (route === "/glance" && method === "GET") {
     requireScope(principal, "mail:read");
-    const limit = Math.min(100, Math.max(1, Number(params.get("limit") ?? 50) || 50));
-    const queue = await deps.mailbox.listDigestQueue(limit);
+    if (!deps.glance) throw new ApiError(503, "SERVICE_UNAVAILABLE", "AI 速览服务未启用");
+    return apiJson(await deps.glance.getGlance());
+  }
+
+  if (route === "/glance/refresh" && method === "POST") {
+    requireScope(principal, "mail:write");
+    if (!deps.glance) throw new ApiError(503, "SERVICE_UNAVAILABLE", "AI 速览服务未启用");
+    const body = bodyBytes.byteLength
+      ? parseOrThrow(RefreshGlanceSchema, readJson(request, bodyBytes))
+      : {};
+    try {
+      const data = await deps.glance.refresh({
+        trigger: "manual",
+        force: true,
+        ...(body.windowHours !== undefined ? { windowHours: body.windowHours } : {}),
+      });
+      return apiJson(data);
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      throw new ApiError(502, "AI_ERROR", err instanceof Error ? err.message : "AI 速览汇总失败");
+    }
+  }
+
+  const glanceTodoMatch = /^\/glance\/todos\/([^/]+)$/.exec(route);
+  if (glanceTodoMatch?.[1] && method === "PATCH") {
+    requireScope(principal, "mail:write");
+    if (!deps.glanceRepo) throw new ApiError(503, "SERVICE_UNAVAILABLE", "AI 速览存储未启用");
+    const todoId = glanceTodoMatch[1];
+    if (!ID_RE.test(todoId)) throw new ApiError(400, "BAD_REQUEST", "无效的待办 ID");
+    const body = parseOrThrow(PatchGlanceTodoSchema, readJson(request, bodyBytes));
+    const now = deps.now();
+    const updated = await deps.glanceRepo.patchTodo(todoId, body.status, now);
+    if (!updated) throw new ApiError(404, "NOT_FOUND", "待办不存在");
+
+    let markedReadCount = 0;
+    if (body.markMessagesRead && updated.sourceMessageIds.length) {
+      const res = await deps.mailbox.batch(updated.sourceMessageIds, "mark_read", now);
+      markedReadCount = res.affected;
+    }
+    const sources = await deps.glanceRepo.getSourcePreviews(updated.sourceMessageIds);
     return apiJson({
-      pendingCount: queue.pendingCount,
-      lastDigestAt: queue.lastDigestAt,
-      items: queue.items.map(toV1SummaryDto),
+      todo: attachTodoSources(updated, sources),
+      markedReadCount,
     });
   }
 
@@ -1007,7 +1051,7 @@ async function upsertSenderRuleWithRetry(args: {
   policy: PolicyApiDeps;
   fromAddress: string;
   subject: string;
-  action: "forward" | "digest" | "quarantine";
+  action: "forward" | "inbox" | "quarantine";
   matchType: "address" | "domain";
   note?: string;
   updatedBy: string;

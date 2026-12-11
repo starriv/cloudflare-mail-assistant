@@ -13,7 +13,7 @@ import { formatNumber } from "@/lib/format";
 
 function newRule(): SenderRule {
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-  return { id, enabled: true, match: "domain", value: "", action: "digest", note: "" };
+  return { id, enabled: true, match: "domain", value: "", action: "inbox", note: "" };
 }
 
 export interface SenderRulesProps {
@@ -35,7 +35,7 @@ export function SenderRules({ rules, hits, errors, onChange }: SenderRulesProps)
 
   const actionOptions: SelectOption[] = [
     { value: "trust", label: t("rules.ruleActionTrust") },
-    { value: "digest", label: t("rules.ruleActionDigest") },
+    { value: "inbox", label: t("rules.ruleActionInbox") },
     { value: "quarantine", label: t("rules.ruleActionQuarantine") },
   ];
 

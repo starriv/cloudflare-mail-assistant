@@ -20,7 +20,7 @@ import { evaluate } from "./evaluate";
 
 export interface EmailDeps {
   config: Config;
-  policy: Pick<Policy, "rules">;
+  policy: Pick<Policy, "rules"> & Partial<Pick<Policy, "settings">>;
   classifier: Classifier;
   extractor?: DocumentExtractor;
   mailer: Mailer;
@@ -284,7 +284,6 @@ function toFallbackRecord(
     auth: { spf: "unknown", dkim: "unknown", dmarc: "unknown", authservId: null },
     classifierTrace: null,
     rawKey: null,
-    digestedAt: null,
     senderRuleId: null,
     direction: "inbound",
     threadId: id,
@@ -328,7 +327,6 @@ function toRecord(a: RecordArgs): MessageRecord {
     auth: a.signals.auth,
     classifierTrace: c?.trace ?? null,
     rawKey: a.rawKey,
-    digestedAt: null,
     senderRuleId: a.signals.senderRule?.id ?? null,
     direction: "inbound",
     threadId:

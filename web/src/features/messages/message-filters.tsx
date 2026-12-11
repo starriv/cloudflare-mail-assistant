@@ -30,8 +30,8 @@ function viewBadgeCount(view: InboundMailboxView, counts?: MailboxCounts): numbe
   switch (view) {
     case "focus":
       return counts.focusUnread;
-    case "digest":
-      return counts.digestPending;
+    case "inbox":
+      return counts.inboxUnread;
     case "quarantine":
       return counts.quarantineUnread;
     case "snoozed":

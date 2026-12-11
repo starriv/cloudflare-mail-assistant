@@ -33,7 +33,6 @@ export interface V1MessageSummaryDto {
   path: string;
   escalated: boolean;
   dmarc: AuthResult["dmarc"];
-  digested: boolean;
   hasRaw: boolean;
   hasAttachments: boolean;
   isRead: boolean;
@@ -53,7 +52,6 @@ export interface V1MessageDetailDto extends V1MessageSummaryDto {
   decisionReason: string;
   auth: AuthResult;
   trace: ClassifierTrace | null;
-  digestedAt: string | null;
   senderRuleId: string | null;
 }
 
@@ -79,7 +77,6 @@ export function toV1SummaryDto(r: MessageRecord): V1MessageSummaryDto {
     path: pathOf(r),
     escalated: Boolean(r.classifierTrace?.escalation),
     dmarc: r.auth.dmarc,
-    digested: r.digestedAt !== null,
     hasRaw: r.rawKey !== null,
     hasAttachments: Boolean(r.hasAttachments),
     isRead: Boolean(r.isRead),
@@ -102,7 +99,6 @@ export function toV1DetailDto(r: MessageRecord): V1MessageDetailDto {
     decisionReason: r.decisionReason,
     auth: r.auth,
     trace: r.classifierTrace,
-    digestedAt: r.digestedAt,
     senderRuleId: r.senderRuleId,
   };
 }

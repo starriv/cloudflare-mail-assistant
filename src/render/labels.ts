@@ -32,9 +32,9 @@ export const IMPORTANCE_LABEL: Record<Importance, string> = {
 };
 
 export const ACTION_LABEL: Record<Action, string> = {
-  forward: "即时推送",
-  digest: "收进日报",
-  quarantine: "已隔离",
+  forward: "重点邮件",
+  inbox: "普通收件",
+  quarantine: "已拦截",
 };
 
 export function authLabel(s: AuthStatus): string {

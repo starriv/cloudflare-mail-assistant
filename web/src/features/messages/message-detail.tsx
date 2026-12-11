@@ -422,9 +422,6 @@ function DetailStatusBadges({ m }: { m: V1MessageDetailDto }) {
           {t("mailbox.snooze.untilBadge", { time: fmt.short(m.snoozedUntil) })}
         </HueTag>
       )}
-      {m.digested && m.direction === "inbound" && (
-        <HueTag tone="neutral">{t("messages.detail.digested")}</HueTag>
-      )}
     </div>
   );
 }
@@ -1037,7 +1034,7 @@ function ThreadSection({
   );
 }
 
-const FEEDBACK_ACTIONS = ["forward", "digest", "quarantine"] as const;
+const FEEDBACK_ACTIONS = ["forward", "inbox", "quarantine"] as const;
 
 function FeedbackPanel({ m }: { m: V1MessageDetailDto }) {
   const { t } = useTranslation();

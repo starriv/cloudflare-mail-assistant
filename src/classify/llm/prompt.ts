@@ -39,6 +39,7 @@ summary：用简体中文写 1 到 2 句摘要，说清是谁、什么事、需�
 keyPoints：最多 5 条简体中文要点，没有就给空数组。
 keyInfo：verificationCode（验证码原文）、amount（金额含币种，如 ¥3,200.00）、deadline（截止时间）、trackingNumber（快递或订单号）。没有的字段填 null。
 reason：一句话说明分类依据。
+needsFollowUp：布尔值。仅当这封邮件需要收件人本人回复、确认、付款、审批、处理账号/服务异常或赶截止日期时填 true；普通消费回执、订阅周刊、促销广告、纯告知提醒填 false。
 
 判断参考：
 - 发件域名鉴权（SPF/DKIM/DMARC）失败而内容冒充银行、平台、公司，通常是 phishing。

@@ -50,6 +50,7 @@ export const ClassificationSchema = z
       .string()
       .catch("")
       .transform((s) => truncate(singleLine(s), 120)),
+    needsFollowUp: z.boolean().catch(false),
   })
   .transform(
     (c): Classification => ({
@@ -78,6 +79,16 @@ export const CLASSIFICATION_JSON_SCHEMA = {
       },
     },
     reason: { type: "string" },
+    needsFollowUp: { type: "boolean" },
   },
-  required: ["category", "importance", "confidence", "summary", "keyPoints", "keyInfo", "reason"],
+  required: [
+    "category",
+    "importance",
+    "confidence",
+    "summary",
+    "keyPoints",
+    "keyInfo",
+    "reason",
+    "needsFollowUp",
+  ],
 } as const;

@@ -34,7 +34,6 @@ export interface Row {
   classifier_trace: string | null;
   sender_rule_id: string | null;
   raw_key: string | null;
-  digested_at: string | null;
   direction?: string;
   thread_id?: string;
   in_reply_to?: string | null;
@@ -138,10 +137,10 @@ export class D1MessageStore implements MessageStore {
         `INSERT INTO messages (
           id, received_at, message_id, from_address, from_name, to_address, subject,
           category, importance, confidence, summary, key_info,
-          action, decision_source, decision_reason, auth, classifier_trace, sender_rule_id, raw_key, digested_at,
+          action, decision_source, decision_reason, auth, classifier_trace, sender_rule_id, raw_key,
           direction, thread_id, in_reply_to, references_json, cc, bcc, reply_to,
           snippet, has_attachments, is_read, is_starred, archived_at, snoozed_until, updated_at, deleted_at, sync_seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNC_SEQ_SQL})`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNC_SEQ_SQL})`,
       )
       .bind(
         r.id,
@@ -163,7 +162,6 @@ export class D1MessageStore implements MessageStore {
         r.classifierTrace ? JSON.stringify(r.classifierTrace) : null,
         r.senderRuleId,
         r.rawKey,
-        r.digestedAt,
         direction,
         threadId,
         r.inReplyTo ?? null,
@@ -196,39 +194,12 @@ export class D1MessageStore implements MessageStore {
     return row?.thread_id ?? null;
   }
 
-  async listUndigested(limit: number): Promise<MessageRecord[]> {
-    const { results } = await this.db
-      .prepare(
-        "SELECT * FROM messages WHERE digested_at IS NULL AND direction = 'inbound' AND deleted_at IS NULL ORDER BY received_at ASC LIMIT ?",
-      )
-      .bind(limit)
-      .all<Row>();
-    return results.map(fromRow);
-  }
-
-  async markDigested(ids: string[], at: Date): Promise<void> {
-    if (!ids.length) return;
-    const stmts: D1PreparedStatement[] = [bumpSyncSeq(this.db)];
-    const iso = at.toISOString();
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const chunk = ids.slice(i, i + CHUNK);
-      stmts.push(
-        this.db
-          .prepare(
-            `UPDATE messages SET digested_at = ?, updated_at = ?, sync_seq = ${SYNC_SEQ_SQL} WHERE id IN (${chunk.map(() => "?").join(",")})`,
-          )
-          .bind(iso, iso, ...chunk),
-      );
-    }
-    await this.db.batch(stmts);
-  }
-
   async purgeBefore(cutoff: Date): Promise<PurgeResult> {
     const iso = cutoff.toISOString();
     const nowIso = new Date().toISOString();
-    // 过期的未标星已汇总收件（保留已发送 outbound 与标星邮件）
+    // 过期的未标星收件（保留已发送 outbound 与标星邮件）
     const expiredInbound = `direction = 'inbound' AND is_starred = 0 AND deleted_at IS NULL
-             AND digested_at IS NOT NULL AND received_at < ?`;
+             AND received_at < ?`;
     // 超过保留期、且没有被任何草稿引用的上传附件
     const orphanUploads = `created_at < ? AND NOT EXISTS (
              SELECT 1 FROM drafts d, json_each(d.attachments_json) j
@@ -294,7 +265,7 @@ export function fromRow(row: Row): MessageRecord {
     confidence: row.confidence,
     summary: row.summary,
     keyInfo: parseJson<KeyInfo>(row.key_info, {}),
-    action: (oneOf(STORED_ACTIONS, row.action) ?? "digest") as StoredAction,
+    action: (oneOf(STORED_ACTIONS, row.action) ?? "inbox") as StoredAction,
     decisionSource: row.decision_source as MessageRecord["decisionSource"],
     decisionReason: row.decision_reason,
     auth: parseJson<AuthResult>(row.auth, {
@@ -308,7 +279,6 @@ export function fromRow(row: Row): MessageRecord {
       : null,
     senderRuleId: row.sender_rule_id ?? null,
     rawKey: row.raw_key,
-    digestedAt: row.digested_at,
     direction: (oneOf(DIRECTIONS, row.direction ?? null) ?? "inbound") as MessageDirection,
     threadId: row.thread_id || row.id,
     inReplyTo: row.in_reply_to ?? null,

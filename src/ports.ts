@@ -61,8 +61,6 @@ export interface PurgeResult {
 
 export interface MessageStore {
   save(record: MessageRecord): Promise<void>;
-  listUndigested(limit: number): Promise<MessageRecord[]>;
-  markDigested(ids: string[], at: Date): Promise<void>;
   /** 清理过期数据，返回需要从 R2 删除的对象键（.eml 原文与孤立上传附件） */
   purgeBefore(cutoff: Date): Promise<PurgeResult>;
   findThreadId?(messageIds: readonly string[]): Promise<string | null>;

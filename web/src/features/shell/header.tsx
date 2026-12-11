@@ -20,7 +20,8 @@ export function Header({ page }: { page: Page }) {
   // The messages/sent pages use mailbox URL state (view/filters), not the overview range:
   // showing the range there would do nothing and rewrite the URL, dropping its filters.
   const showRangeControl = page === "overview";
-  const showRefresh = page === "overview" || page === "messages" || page === "sent";
+  const showRefresh =
+    page === "overview" || page === "glance" || page === "messages" || page === "sent";
   const { isRefreshing: fetching, refresh } = usePageRefresh(page);
 
   const rangeOptions: SegmentedOption<RangeKey>[] = [

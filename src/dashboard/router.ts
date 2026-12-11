@@ -41,6 +41,7 @@ const BASE = "/dashboard";
 
 const APP_PAGES = new Set([
   `${BASE}/`,
+  `${BASE}/glance`,
   `${BASE}/messages`,
   `${BASE}/sent`,
   `${BASE}/rules`,

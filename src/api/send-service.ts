@@ -192,7 +192,6 @@ export async function sendOutboundMail(
     auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: null },
     classifierTrace: null,
     rawKey: archivedKey,
-    digestedAt: iso,
     senderRuleId: null,
     direction: "outbound",
     threadId,

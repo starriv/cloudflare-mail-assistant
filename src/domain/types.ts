@@ -69,7 +69,7 @@ export interface ParsedMail {
 
 export interface MatchedRule {
   id: string;
-  action: "trust" | "digest" | "quarantine";
+  action: "trust" | "inbox" | "quarantine";
   label: string;
 }
 
@@ -99,6 +99,7 @@ export interface Classification {
   keyPoints: string[];
   keyInfo: KeyInfo;
   reason: string;
+  needsFollowUp?: boolean;
   trace?: ClassifierTrace;
 }
 
@@ -116,7 +117,7 @@ export interface ClassifierTrace {
   steps: ClassifierStep[];
 }
 
-export const ACTIONS = ["forward", "digest", "quarantine"] as const;
+export const ACTIONS = ["forward", "inbox", "quarantine"] as const;
 export type Action = (typeof ACTIONS)[number];
 export type StoredAction = Action | "sent";
 
@@ -150,7 +151,6 @@ export interface MessageRecord {
   auth: AuthResult;
   classifierTrace: ClassifierTrace | null;
   rawKey: string | null;
-  digestedAt: string | null;
   senderRuleId: string | null;
   direction?: MessageDirection;
   threadId?: string;

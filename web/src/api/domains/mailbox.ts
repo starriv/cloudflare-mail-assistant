@@ -27,6 +27,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { http } from "../core/http";
+import { glanceKeys } from "./glance";
 import { messageKeys } from "./messages";
 import { policyKeys } from "./policy";
 import { statsKeys } from "./stats";
@@ -304,6 +305,7 @@ function invalidateMailboxState(client: ReturnType<typeof useQueryClient>) {
   void client.invalidateQueries({ queryKey: mailboxKeys.threads() });
   void client.invalidateQueries({ queryKey: messageKeys.lists() });
   void client.invalidateQueries({ queryKey: statsKeys.all });
+  void client.invalidateQueries({ queryKey: glanceKeys.all });
 }
 
 export function usePatchMessage() {

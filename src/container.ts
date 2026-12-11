@@ -21,13 +21,15 @@ import { type Config, loadConfig, TELEGRAM_TOKEN_PATTERN } from "./config";
 import { CloudflareAccessVerifier, LocalDevAccessVerifier } from "./dashboard/access";
 import type { PolicyApiDeps } from "./dashboard/policy-api";
 import type { DashboardDeps } from "./dashboard/router";
+import { D1GlanceRepository } from "./glance/repository";
+import { GlanceService } from "./glance/service";
 import type { Logger } from "./lib/logger";
 import { createChannels } from "./notify/factory";
 import { TelegramApi } from "./notify/telegram/api";
 import type { EmailDeps } from "./pipeline/handle-email";
-import type { DigestDeps } from "./pipeline/run-digest";
+import type { MaintenanceDeps } from "./pipeline/run-maintenance";
 import { applySettings, loadPolicy, resolve } from "./policy/policy";
-import type { Rules } from "./policy/schema";
+import type { Rules, Settings } from "./policy/schema";
 import type { Classifier, DocumentExtractor } from "./ports";
 
 const envConfig = (env: Env): Config => loadConfig(env as unknown as Record<string, unknown>);
@@ -68,19 +70,48 @@ export async function createEmailDeps(env: Env, logger: Logger): Promise<EmailDe
   };
 }
 
-export async function createDigestDeps(env: Env, logger: Logger): Promise<DigestDeps> {
+export async function createMaintenanceDeps(env: Env, logger: Logger): Promise<MaintenanceDeps> {
   const base = envConfig(env);
   const settings = await resolve(new D1PolicyStore(env.DB), "settings", base, logger);
   const config = applySettings(base, settings.data);
+  const glanceRepo = new D1GlanceRepository(env.DB);
   return {
     config,
-    mailer: new SendEmailMailer(env.MAILER),
-    channels: createChannels(config, settings.data),
     store: new D1MessageStore(env.DB),
     rawStorage: new R2RawReader(env.RAW_MAIL),
+    purgeGlanceTodosBefore: (cutoff) => glanceRepo.purgeTodosBefore(cutoff),
     logger,
     now: () => new Date(),
   };
+}
+
+export function createGlanceServiceFromConfig(
+  env: Env,
+  config: Config,
+  settings: Pick<Settings, "glanceEnabled" | "glanceWindowHours" | "glanceMaxMessages">,
+  logger: Logger,
+): GlanceService {
+  return new GlanceService({
+    repo: new D1GlanceRepository(env.DB),
+    ai: env.AI as unknown as AiRunner,
+    model: config.llmModel,
+    gateway: config.aiGateway,
+    timezone: config.timezone,
+    config: {
+      enabled: settings.glanceEnabled,
+      windowHours: settings.glanceWindowHours,
+      maxMessages: settings.glanceMaxMessages,
+    },
+    logger,
+    now: () => new Date(),
+  });
+}
+
+export async function createGlanceService(env: Env, logger: Logger): Promise<GlanceService> {
+  const base = envConfig(env);
+  const settings = await resolve(new D1PolicyStore(env.DB), "settings", base, logger);
+  const config = applySettings(base, settings.data);
+  return createGlanceServiceFromConfig(env, config, settings.data, logger);
 }
 
 let cachedVerifier: { key: string; verifier: CloudflareAccessVerifier } | null = null;
@@ -145,16 +176,24 @@ export async function createV1ApiDeps(
   const archive = new R2RawArchive(env.RAW_MAIL);
   const dashboardRepo = new D1DashboardRepository(env.DB);
 
-  // 与邮件管线、日报一致：env 为基线，叠加看板 Settings（发件名、模型、AI Gateway、保留天数）
+  // 与邮件管线一致：env 为基线，叠加看板 Settings（发件名、模型、AI Gateway、保留天数、AI 速览配置）
   let base: Config | null = null;
+  let glanceConfig = { enabled: true, windowHours: 24, maxMessages: 50 };
   try {
     const envBase = envConfig(env);
     base = envBase;
     const settings = await resolve(new D1PolicyStore(env.DB), "settings", envBase, logger);
     base = applySettings(envBase, settings.data);
+    glanceConfig = {
+      enabled: settings.data.glanceEnabled,
+      windowHours: settings.data.glanceWindowHours,
+      maxMessages: settings.data.glanceMaxMessages,
+    };
   } catch (err) {
     logger.warn("v1_api_partial_config", { error: String(err) });
   }
+
+  const glanceRepo = new D1GlanceRepository(env.DB, newId);
 
   return {
     tokens: new D1TokenStore(env.DB, newId),
@@ -186,8 +225,19 @@ export async function createV1ApiDeps(
             25_000,
             base.clairicModel,
           ),
+          glance: new GlanceService({
+            repo: glanceRepo,
+            ai: env.AI as unknown as AiRunner,
+            model: base.llmModel,
+            gateway: base.aiGateway,
+            timezone: base.timezone,
+            config: glanceConfig,
+            logger,
+            now,
+          }),
         }
       : {}),
+    glanceRepo,
     policy: policyDeps(env, logger, dashboardRepo, rawReader, teamDomain, now),
     sender: base?.sender ?? {
       address: str("SENDER_ADDRESS").toLowerCase(),

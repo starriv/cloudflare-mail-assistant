@@ -18,10 +18,10 @@ const DEFAULT_CATEGORY_POLICY: Record<Category, Omit<CategoryPolicy, "descriptio
   verification: { action: "forward", review: false },
   action_required: { action: "forward", review: true },
   personal: { action: "forward", review: true },
-  transaction: { action: "digest", review: false },
-  notification: { action: "digest", review: false },
-  newsletter: { action: "digest", review: false },
-  promotion: { action: "digest", review: false },
+  transaction: { action: "inbox", review: false },
+  notification: { action: "inbox", review: false },
+  newsletter: { action: "inbox", review: false },
+  promotion: { action: "inbox", review: false },
   spam: { action: "quarantine", review: true },
   phishing: { action: "quarantine", review: true },
 };
@@ -54,8 +54,10 @@ export function defaultSettings(env: EnvDefaults): Settings {
     immediateDelivery: env.immediateDelivery,
     retentionDays: env.retentionDays,
     telegramSummaries: false,
-    telegramDigests: false,
     telegramQuiet: true,
+    glanceEnabled: true,
+    glanceWindowHours: 24,
+    glanceMaxMessages: 50,
   };
 }
 

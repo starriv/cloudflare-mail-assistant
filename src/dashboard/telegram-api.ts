@@ -1,8 +1,7 @@
 import type { Config } from "../config";
-import type { MessageRecord } from "../domain/types";
 import type { Logger } from "../lib/logger";
 import { telegramChannel } from "../notify/factory";
-import { type DigestNotice, type SummaryNotice, toDigestNotice } from "../notify/notice";
+import type { SummaryNotice } from "../notify/notice";
 import { chatLabel, type TelegramApi, TelegramError } from "../notify/telegram/api";
 import type { Settings } from "../policy/schema";
 import { formatTime } from "../render/format";
@@ -12,7 +11,7 @@ import type {
   TelegramStatusResponse,
   TelegramTestResponse,
 } from "./contract";
-import { json, readJson } from "./http";
+import { json } from "./http";
 
 export interface TelegramApiDeps {
   config: Pick<Config, "telegram" | "telegramIssue" | "dashboardUrl" | "sender" | "timezone">;
@@ -26,14 +25,13 @@ export interface TelegramApiDeps {
 export async function handleTelegramApi(
   method: string,
   route: string,
-  request: Request,
+  _request: Request,
   deps: TelegramApiDeps,
 ): Promise<Response | null> {
   if (route === "/telegram" && method === "GET") return json(await status(deps));
   if (route === "/telegram/chats" && method === "GET") return chats(deps);
   if (route === "/telegram/test" && method === "POST") {
-    const body = (await readJson(request).catch(() => null)) as { kind?: unknown } | null;
-    return test(deps, body?.kind === "digest" ? "digest" : "summary");
+    return test(deps);
   }
   if (route === "/telegram" || route.startsWith("/telegram/")) {
     return json<ApiErrorBody>({ error: "Not found" }, 404);
@@ -72,7 +70,7 @@ async function chats(deps: TelegramApiDeps): Promise<Response> {
   }
 }
 
-async function test(deps: TelegramApiDeps, kind: "summary" | "digest"): Promise<Response> {
+async function test(deps: TelegramApiDeps): Promise<Response> {
   const tg = deps.config.telegram;
   if (!tg) {
     return json<ApiErrorBody>(
@@ -84,12 +82,12 @@ async function test(deps: TelegramApiDeps, kind: "summary" | "digest"): Promise<
   const channel = telegramChannel(
     tg,
     deps.config.dashboardUrl,
-    { telegramSummaries: true, telegramDigests: true, telegramQuiet: settings.telegramQuiet },
+    { telegramSummaries: true, telegramQuiet: settings.telegramQuiet },
     deps.api(tg.token),
   );
   try {
-    await channel.send(kind === "digest" ? sampleDigest(deps) : sampleNotice(deps));
-    deps.logger.info("telegram_test_sent", { kind });
+    await channel.send(sampleNotice(deps));
+    deps.logger.info("telegram_test_sent", { kind: "summary" });
     return json<TelegramTestResponse>({ ok: true });
   } catch (err) {
     return json<ApiErrorBody>({ error: describe(err) }, 502);
@@ -125,53 +123,6 @@ function sampleNotice(deps: TelegramApiDeps): SummaryNotice {
     path: "测试消息",
     urgent: true,
   };
-}
-
-function sampleDigest(deps: TelegramApiDeps): DigestNotice {
-  const now = deps.now();
-  const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000).toISOString();
-  const rec = (
-    id: string,
-    over: Partial<MessageRecord> & Pick<MessageRecord, "subject" | "category">,
-  ): MessageRecord => ({
-    id,
-    receivedAt: at(Number(id) * 37),
-    messageId: null,
-    fromAddress: "noreply@example.com",
-    fromName: "示例发件人",
-    toAddress: deps.config.sender.address,
-    importance: "low",
-    confidence: 0.9,
-    summary: "这是一条示例摘要。",
-    keyInfo: {},
-    action: "digest",
-    decisionSource: "ai",
-    decisionReason: "这类邮件设为放进早报",
-    auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: null },
-    classifierTrace: null,
-    rawKey: null,
-    digestedAt: null,
-    senderRuleId: null,
-    ...over,
-  });
-  return toDigestNotice(
-    [
-      rec("1", { subject: "你的订单已发货", category: "transaction", fromName: "示例商城" }),
-      rec("2", { subject: "十一月账单明细", category: "transaction", fromName: "示例银行" }),
-      rec("3", { subject: "退款已到账", category: "transaction", fromName: "示例商城" }),
-      rec("4", { subject: "发票已开具", category: "transaction", fromName: "示例服务" }),
-      rec("5", { subject: "本周技术周报", category: "newsletter", fromName: "示例周刊" }),
-      rec("6", { subject: "黑五最后一天", category: "promotion", fromName: "示例品牌" }),
-      rec("7", {
-        subject: "你的账户存在异常，请立即验证",
-        category: "phishing",
-        action: "quarantine",
-        decisionReason: "AI 判为钓鱼",
-      }),
-    ],
-    now,
-    deps.config.timezone,
-  );
 }
 
 function describe(err: unknown): string {

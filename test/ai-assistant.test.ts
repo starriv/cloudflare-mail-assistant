@@ -24,7 +24,6 @@ function makeRecord(): MessageRecord {
     classifierTrace: null,
     senderRuleId: null,
     rawKey: null,
-    digestedAt: null,
     direction: "inbound",
     threadId: "t1",
     inReplyTo: null,

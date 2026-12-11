@@ -161,23 +161,11 @@ export class MemoryStore implements MessageStore {
     if (this.fail) throw new Error("db down");
     this.records.set(r.id, { ...r });
   }
-  async listUndigested(limit: number) {
-    return [...this.records.values()]
-      .filter((r) => r.digestedAt === null)
-      .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))
-      .slice(0, limit);
-  }
-  async markDigested(ids: string[], at: Date) {
-    for (const id of ids) {
-      const r = this.records.get(id);
-      if (r) r.digestedAt = at.toISOString();
-    }
-  }
   async purgeBefore(cutoff: Date) {
     let n = 0;
     const rawKeys: string[] = [];
     for (const [id, r] of this.records) {
-      if (r.digestedAt && r.receivedAt < cutoff.toISOString()) {
+      if (r.receivedAt < cutoff.toISOString()) {
         if (r.rawKey) rawKeys.push(r.rawKey);
         this.records.delete(id);
         n++;

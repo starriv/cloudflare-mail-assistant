@@ -217,6 +217,81 @@ export function AiSettingsPanel({
 
             <Separator />
 
+            <section className="flex flex-col gap-4" aria-labelledby="h-ai-glance-settings">
+              <div className="flex flex-col gap-0.5">
+                <h3
+                  id="h-ai-glance-settings"
+                  className="m-0 font-glaze-display text-[15px] font-extrabold text-glaze-ink"
+                >
+                  {t("settings.glanceTitle")}
+                </h3>
+                <p className="m-0 text-[12.5px] text-glaze-muted">
+                  {t("settings.glanceSectionDesc")}
+                </p>
+              </div>
+
+              <Checkbox
+                checked={settings.glanceEnabled}
+                onCheckedChange={(checked) => onSettingsChange("glanceEnabled", Boolean(checked))}
+                label={t("settings.glanceEnabled")}
+                description={t("settings.glanceEnabledDesc")}
+              />
+
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <NumberField
+                    label={t("settings.glanceWindowHours")}
+                    value={
+                      Number.isFinite(settings.glanceWindowHours)
+                        ? settings.glanceWindowHours
+                        : null
+                    }
+                    onValueChange={(v) => onSettingsChange("glanceWindowHours", toNumber(v))}
+                    unit={t("settings.unitHours")}
+                    min={1}
+                    max={168}
+                    step={6}
+                    className="max-w-[240px]"
+                  />
+                  <span className="text-[12px] text-glaze-muted">
+                    {t("settings.glanceWindowHoursHint")}
+                  </span>
+                  {settingsErrors.glanceWindowHours && (
+                    <p role="alert" className="m-0 text-[12px] font-medium text-glaze-danger-fg">
+                      {settingsErrors.glanceWindowHours}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <NumberField
+                    label={t("settings.glanceMaxMessages")}
+                    value={
+                      Number.isFinite(settings.glanceMaxMessages)
+                        ? settings.glanceMaxMessages
+                        : null
+                    }
+                    onValueChange={(v) => onSettingsChange("glanceMaxMessages", toNumber(v))}
+                    unit={t("settings.unitMessages")}
+                    min={5}
+                    max={100}
+                    step={5}
+                    className="max-w-[240px]"
+                  />
+                  <span className="text-[12px] text-glaze-muted">
+                    {t("settings.glanceMaxMessagesHint")}
+                  </span>
+                  {settingsErrors.glanceMaxMessages && (
+                    <p role="alert" className="m-0 text-[12px] font-medium text-glaze-danger-fg">
+                      {settingsErrors.glanceMaxMessages}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <Separator />
+
             <section className="flex flex-col gap-4" aria-labelledby="h-ai-gateway">
               <div className="flex flex-col gap-0.5">
                 <h3

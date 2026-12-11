@@ -14,7 +14,6 @@ export interface ListItemDto {
   path: string;
   escalated: boolean;
   dmarc: MessageRecord["auth"]["dmarc"];
-  digested: boolean;
   hasRaw: boolean;
 }
 
@@ -25,7 +24,6 @@ export interface DetailDto extends ListItemDto {
   decisionReason: string;
   auth: MessageRecord["auth"];
   trace: MessageRecord["classifierTrace"];
-  digestedAt: string | null;
   senderRuleId: string | null;
 }
 
@@ -48,7 +46,6 @@ export function toListItemDto(r: MessageRecord): ListItemDto {
     path: pathOf(r),
     escalated: Boolean(r.classifierTrace?.escalation),
     dmarc: r.auth.dmarc,
-    digested: r.digestedAt !== null,
     hasRaw: r.rawKey !== null,
   };
 }
@@ -62,7 +59,6 @@ export function toDetailDto(r: MessageRecord): DetailDto {
     decisionReason: r.decisionReason,
     auth: r.auth,
     trace: r.classifierTrace,
-    digestedAt: r.digestedAt,
     senderRuleId: r.senderRuleId,
   };
 }

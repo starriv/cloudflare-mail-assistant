@@ -95,8 +95,10 @@ function applySettingsDefaults() {
     immediateDelivery: c.immediateDelivery,
     retentionDays: c.retentionDays,
     telegramSummaries: false,
-    telegramDigests: false,
     telegramQuiet: true,
+    glanceEnabled: true,
+    glanceWindowHours: 24,
+    glanceMaxMessages: 50,
   };
 }
 
@@ -110,7 +112,7 @@ describe("发件人规则匹配", () => {
   it("按顺序取第一条启用且命中的规则", () => {
     const rules = [
       senderRule({ id: "off00001", enabled: false, value: "github.com", action: "quarantine" }),
-      senderRule({ id: "sub00001", match: "subject", value: "发票", action: "digest" }),
+      senderRule({ id: "sub00001", match: "subject", value: "发票", action: "inbox" }),
       senderRule({ id: "dom00001", value: "github.com", action: "trust" }),
     ];
     expect(firstMatch(rules, target)?.id).toBe("sub00001");
@@ -137,9 +139,9 @@ describe("按规则分流", () => {
     const d = (over: Parameters<typeof classification>[0]) =>
       aiDecision(classification(over), signals(), r, null).action;
     expect(d({ category: "spam", confidence: 0.95 })).toBe("quarantine");
-    expect(d({ category: "spam", confidence: 0.5 })).toBe("digest");
+    expect(d({ category: "spam", confidence: 0.5 })).toBe("inbox");
     expect(d({ category: "personal" })).toBe("forward");
-    expect(d({ category: "promotion" })).toBe("digest");
+    expect(d({ category: "promotion" })).toBe("inbox");
     expect(d({ category: "promotion", importance: "high" })).toBe("forward");
   });
 
@@ -161,19 +163,19 @@ describe("按规则分流", () => {
     expect(
       aiDecision(classification({ category: "promotion", importance: "high" }), signals(), r, null)
         .action,
-    ).toBe("digest");
+    ).toBe("inbox");
   });
 
-  it("发件人规则：收进日报优先于 AI 的类别，信任的发件人不隔离", () => {
+  it("发件人规则：普通收件优先于 AI 的类别，信任的发件人不隔离", () => {
     const r = testRules();
-    const digestRule = { id: "r1", action: "digest" as const, label: "发件域名是 github.com" };
+    const inboxRule = { id: "r1", action: "inbox" as const, label: "发件域名是 github.com" };
     const d1 = aiDecision(
       classification({ category: "personal" }),
-      signals({ senderRule: digestRule }),
+      signals({ senderRule: inboxRule }),
       r,
       null,
     );
-    expect(d1).toMatchObject({ action: "digest", source: "rule" });
+    expect(d1).toMatchObject({ action: "inbox", source: "rule" });
     expect(d1.reason).toContain("github.com");
 
     const trustRule = { id: "r2", action: "trust" as const, label: "发件人是 boss@corp.com" };
@@ -255,7 +257,7 @@ describe("loadPolicy", () => {
     expect(p.settings.senderName).toBe("自定义助手");
     expect(p.settings.retentionDays).toBe(30);
     expect(p.rules.guidance).toBe("保留这条提示");
-    expect(p.rules.categories.newsletter.action).toBe("digest");
+    expect(p.rules.categories.newsletter.action).toBe("inbox");
   });
 
   it("数据损坏或 D1 不可用时退回默认值，不影响收信", async () => {
@@ -302,14 +304,13 @@ const record = {
   confidence: 0.9,
   summary: "摘要",
   keyInfo: {},
-  action: "digest" as const,
+  action: "inbox" as const,
   decisionSource: "ai" as const,
-  decisionReason: "不紧急，收进日报",
+  decisionReason: "归入普通收件",
   auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: "mx.cloudflare.net" } as const,
   classifierTrace: null,
   senderRuleId: null,
   rawKey: "2026/11/30/x.eml",
-  digestedAt: null,
 };
 
 function apiDeps(store = new MemoryPolicyStore(), raw: Uint8Array | null = eml()) {
@@ -483,11 +484,11 @@ describe("设置与规则接口", () => {
     const res = await call(deps, "POST", "/rules/test", { messageId: record.id, rules });
     expect(res.status).toBe(200);
     const body = res.body as TestRunResponse;
-    expect(body.before).toMatchObject({ action: "digest", category: "notification" });
+    expect(body.before).toMatchObject({ action: "inbox", category: "notification" });
     expect(body.after).toMatchObject({
       action: "forward",
       category: "newsletter",
-      reason: "这类邮件设为立即转发",
+      reason: "这类邮件设为重点邮件",
     });
   });
 

@@ -44,6 +44,7 @@ import {
 function createSqliteD1(): D1Database {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
     const stmt: Partial<D1PreparedStatement> & { __sql?: string } = {
@@ -373,7 +374,6 @@ function makeMsg(id: string, over: Partial<MessageRecord> = {}): MessageRecord {
     classifierTrace: null,
     senderRuleId: null,
     rawKey: `2026/12/01/${id}.eml`,
-    digestedAt: null,
     direction: "inbound",
     threadId: `${id}@example.com`,
     inReplyTo: null,
@@ -725,18 +725,16 @@ describe("External App API (/api/v1) & Architecture Hardening", () => {
     expect(dlRes?.status).toBe(200);
     expect(await dlRes?.text()).toBe("attachment-payload-123");
 
-    // 保留策略：purgeBefore 清理过期普通已汇总收件，但永久保留已发送（outbound）与标星（is_starred）邮件
+    // 保留策略：purgeBefore 清理过期普通收件，但永久保留已发送（outbound）与标星（is_starred）邮件
     await store.save(
       makeMsg("eeeeeeee-5555-4555-8555-555555555555", {
         receivedAt: "2026-01-01T00:00:00.000Z",
-        digestedAt: "2026-01-02T00:00:00.000Z",
         isStarred: true,
       }),
     );
     await store.save(
       makeMsg("ffffffff-6666-4666-8666-666666666666", {
         receivedAt: "2026-01-01T00:00:00.000Z",
-        digestedAt: "2026-01-02T00:00:00.000Z",
         isStarred: false,
       }),
     );
@@ -814,8 +812,8 @@ describe("External App API (/api/v1) & Architecture Hardening", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "digest",
-        createSenderRule: { match: "domain", note: "归入早报" },
+        action: "inbox",
+        createSenderRule: { match: "domain", note: "归入普通收件" },
       }),
     });
     expect(fbRes?.status).toBe(200);

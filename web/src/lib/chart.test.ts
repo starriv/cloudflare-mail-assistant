@@ -10,17 +10,17 @@ describe("dailyRows", () => {
       [
         { day: "2026-11-30", action: "forward", count: 2 },
         { day: "2026-11-30", action: "quarantine", count: 1 },
-        { day: "2026-11-28", action: "digest", count: 5 },
-        { day: "2026-10-01", action: "digest", count: 9 },
+        { day: "2026-11-28", action: "inbox", count: 5 },
+        { day: "2026-10-01", action: "inbox", count: 9 },
       ],
       3,
       "2026-11-30T04:00:00Z",
       dayKey,
     );
     expect(rows).toEqual([
-      { day: "2026-11-28", forward: 0, digest: 5, quarantine: 0, total: 5 },
-      { day: "2026-11-29", forward: 0, digest: 0, quarantine: 0, total: 0 },
-      { day: "2026-11-30", forward: 2, digest: 0, quarantine: 1, total: 3 },
+      { day: "2026-11-28", forward: 0, inbox: 5, quarantine: 0, total: 5 },
+      { day: "2026-11-29", forward: 0, inbox: 0, quarantine: 0, total: 0 },
+      { day: "2026-11-30", forward: 2, inbox: 0, quarantine: 1, total: 3 },
     ]);
   });
 

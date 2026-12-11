@@ -5,6 +5,7 @@ import { VERIFICATION_CODE_PATTERN } from "../sanitize";
 export const FIELD = {
   category: "category",
   importance: "importance",
+  needsFollowUp: "needs_follow_up",
   summary: "summary",
   amount: "amount",
   deadline: "deadline",
@@ -30,6 +31,12 @@ export function buildClairicFields(instr: AiInstructions = DEFAULT_INSTRUCTIONS)
       enum: [...IMPORTANCE],
       nullable: false,
       instructions: `high=今天就该看；normal=有用但不急；low=可以不看${extra}`,
+    },
+    [FIELD.needsFollowUp]: {
+      type: "boolean",
+      nullable: false,
+      instructions:
+        "true=需要本人回复、确认、付款、审批或处理异常；false=普通通知、回执、订阅或推广",
     },
     [FIELD.summary]: {
       type: "text",

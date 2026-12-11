@@ -5,7 +5,7 @@ import { Tile } from "@/components/ui/tile";
 import { categoryHue, categoryLabel, pathHue, pathLabel } from "@/lib/labels";
 import { BreakdownList } from "./breakdown-list";
 import { DailyChart } from "./daily-chart";
-import { QueueSummary } from "./queue-summary";
+import { GlanceStatusCard } from "./glance-status-card";
 
 export function OverviewPanels({ stats }: { stats: StatsResponse }) {
   const { t } = useTranslation();
@@ -14,7 +14,7 @@ export function OverviewPanels({ stats }: { stats: StatsResponse }) {
     <Grid>
       <DailyChart stats={stats} className="col-span-full lg:col-span-3" />
 
-      <QueueSummary stats={stats} />
+      <GlanceStatusCard stats={stats} />
 
       <Tile size="w" tone="white" className="flex flex-col justify-start gap-4">
         <h2 className="m-0 font-glaze-display text-[16.5px] font-extrabold text-glaze-ink">

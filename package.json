@@ -2,7 +2,7 @@
   "name": "mail-assistant",
   "version": "0.1.0",
   "private": true,
-  "description": "Cloudflare Email Worker：用 Workers AI 给邮件路由收到的邮件分类、提取关键信息、发摘要和每日早报。",
+  "description": "Cloudflare Email Worker：用 Workers AI 给邮件路由收到的邮件分类、提取关键信息、动态重点路由并生成 AI 速览与待办。",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8790",
@@ -32,7 +32,7 @@
         "description": "Sender address on your Email Routing domain (开启邮件路由域名下的发件地址，如 `assistant@your-domain.com`)."
       },
       "TIMEZONE": {
-        "description": "IANA timezone for the daily digest (日报时区，如 `Asia/Shanghai`、`America/Los_Angeles`)."
+        "description": "IANA timezone for dashboard stats and timestamps (时区设置，如 `Asia/Shanghai`、`America/Los_Angeles`)."
       },
       "DB": {
         "description": "D1 database for message metadata, AI summaries, and rules (仅存摘要与规则，不存邮件正文)."

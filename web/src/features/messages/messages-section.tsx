@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Tile } from "@/components/ui/tile";
 import { useToast } from "@/components/ui/toast";
+import { GlanceMiniBar } from "@/features/glance/glance-mini-bar";
 import {
   hasActiveMailboxFilters,
   type MailboxFilters,
@@ -129,6 +130,7 @@ export function MessagesSection({
 
   return (
     <Tile size="f" tone="white" className="flex flex-col gap-4">
+      <GlanceMiniBar />
       <MessageFilters filters={filters} counts={countsQuery.data} onChange={onChange} />
 
       {visibleChecked.length > 0 && (

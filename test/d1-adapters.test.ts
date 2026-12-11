@@ -10,6 +10,7 @@ import type { MessageRecord } from "../src/domain/types";
 function createSqliteD1(): D1Database {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
     const stmt: Partial<D1PreparedStatement> & { __sql?: string } = {
@@ -65,38 +66,36 @@ function makeRecord(id: string, over: Partial<MessageRecord> = {}): MessageRecor
     confidence: 0.9,
     summary: "摘要",
     keyInfo: {},
-    action: "digest",
+    action: "inbox",
     decisionSource: "ai",
-    decisionReason: "这类邮件设为放进早报",
+    decisionReason: "归入普通收件",
     auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: "mx.cloudflare.net" },
     classifierTrace: null,
     senderRuleId: null,
     rawKey: `2026/11/30/${id}.eml`,
-    digestedAt: null,
     ...over,
   };
 }
 
 describe("D1 adapters (real SQLite)", () => {
-  it("日报队列 pending 只统计真正的待看邮件（action = digest），排除已即时推送和隔离", async () => {
+  it("统计概览按重点、普通收件、拦截分项计数，并汇总 AI 速览窗口未读数", async () => {
     const db = createSqliteD1();
     const store = new D1MessageStore(db);
     const repo = new D1DashboardRepository(db);
 
     await store.save(makeRecord("f1", { action: "forward" }));
     await store.save(makeRecord("q1", { action: "quarantine" }));
-    await store.save(makeRecord("d1", { action: "digest" }));
-    await store.save(
-      makeRecord("d2", { action: "digest", digestedAt: "2026-11-30T09:00:00.000Z" }),
-    );
+    await store.save(makeRecord("i1", { action: "inbox" }));
+    await store.save(makeRecord("i2", { action: "inbox", isRead: true }));
 
     const stats = await repo.stats(new Date("2026-11-29T00:00:00.000Z"), 480);
     expect(stats.total).toBe(4);
-    expect(stats.queue.pending).toBe(1);
-    expect(stats.queue.lastDigestAt).toBe("2026-11-30T09:00:00.000Z");
+    expect(stats.byAction).toEqual({ forward: 1, inbox: 2, quarantine: 1 });
+    expect(stats.glanceSummary.openTodos).toBe(0);
+    expect(stats.glanceSummary.status).toBe("idle");
   });
 
-  it("markDigested 支持超过 100 条的分块批量更新，且 purgeBefore 只删已汇总过期记录", async () => {
+  it("purgeBefore 清理过期未标星收件并保留未到期记录", async () => {
     const db = createSqliteD1();
     const store = new D1MessageStore(db);
 
@@ -107,17 +106,15 @@ describe("D1 adapters (real SQLite)", () => {
         }),
       );
     }
-    await store.save(makeRecord("keep-undigested", { receivedAt: "2026-10-01T00:00:00.000Z" }));
-
-    const ids = Array.from({ length: 120 }, (_, i) => `m-${i}`);
-    await store.markDigested(ids, new Date("2026-10-02T00:00:00.000Z"));
+    await store.save(makeRecord("keep-recent", { receivedAt: "2026-11-20T00:00:00.000Z" }));
 
     const { purged, rawKeys } = await store.purgeBefore(new Date("2026-11-01T00:00:00.000Z"));
     expect(purged).toBe(120);
-    // 过期收件的 .eml 由清理任务显式删除，不再依赖整桶生命周期规则
     expect(rawKeys).toHaveLength(120);
-    const left = await store.listUndigested(10);
-    expect(left.map((r) => r.id)).toEqual(["keep-undigested"]);
+    const left = await db
+      .prepare("SELECT id FROM messages WHERE deleted_at IS NULL")
+      .all<{ id: string }>();
+    expect(left.results.map((r) => r.id)).toEqual(["keep-recent"]);
   });
 
   it("分页同步不会跳过同一 seq 分组的剩余行", async () => {
@@ -127,8 +124,8 @@ describe("D1 adapters (real SQLite)", () => {
     const ids = Array.from({ length: 5 }, (_, i) => `g-${i}`);
     for (const id of ids) await store.save(makeRecord(id));
     const base = (await mailbox.sync(0)).latestSeq;
-    // 一次 markDigested 让 5 行共享同一个 seq
-    await store.markDigested(ids, new Date("2026-12-01T00:00:00.000Z"));
+    // 一次 batch 更新让 5 行共享同一个 seq
+    await mailbox.batch(ids, "mark_read", new Date("2026-12-01T00:00:00.000Z"));
 
     const page1 = await mailbox.sync(base, undefined, 2);
     expect(page1.updated).toHaveLength(2);
@@ -149,7 +146,6 @@ describe("D1 adapters (real SQLite)", () => {
         keyInfo: { otp: "123456" } as MessageRecord["keyInfo"],
       }),
     );
-    await store.markDigested(["old"], new Date("2026-01-02T00:00:00.000Z"));
     const checkpoint = (await mailbox.sync(0)).latestSeq;
 
     await store.purgeBefore(new Date("2026-06-01T00:00:00.000Z"));
@@ -244,24 +240,20 @@ describe("D1 adapters (real SQLite)", () => {
     expect(await store.get("rules")).toBeNull();
   });
 
-  it("删除待进早报的收信记录后返回 R2 key 且不再出现在早报队列与统计中", async () => {
+  it("删除普通收件记录后返回 R2 key 且不再出现在统计中", async () => {
     const db = createSqliteD1();
     const store = new D1MessageStore(db);
     const repo = new D1DashboardRepository(db);
 
-    await store.save(makeRecord("d1", { action: "digest" }));
-    await store.save(makeRecord("d2", { action: "digest" }));
+    await store.save(makeRecord("d1", { action: "inbox" }));
+    await store.save(makeRecord("d2", { action: "inbox" }));
     await store.save(makeRecord("q1", { action: "quarantine", rawKey: null }));
 
     const res = await repo.delete(["d1", "q1", "missing"]);
     expect(res).toEqual({ deleted: 2, rawKeys: ["2026/11/30/d1.eml"] });
 
-    // 每日早报只拉到未被删除的 d2
-    const undigested = await store.listUndigested(50);
-    expect(undigested.map((r) => r.id)).toEqual(["d2"]);
-
     const stats = await repo.stats(new Date("2026-11-29T00:00:00.000Z"), 480);
     expect(stats.total).toBe(1);
-    expect(stats.queue.pending).toBe(1);
+    expect(stats.byAction.inbox).toBe(1);
   });
 });

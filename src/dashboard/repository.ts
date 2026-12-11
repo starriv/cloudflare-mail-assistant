@@ -1,4 +1,5 @@
 import type { Action, Category, MessageRecord } from "../domain/types";
+import type { GlanceSummary } from "../glance/types";
 import type { MessageQuery } from "./query";
 
 export interface DayCount {
@@ -15,10 +16,7 @@ export interface Stats {
   escalated: number;
   fallback: number;
   daily: DayCount[];
-  queue: {
-    pending: number;
-    lastDigestAt: string | null;
-  };
+  glanceSummary: GlanceSummary;
 }
 
 export interface MessagePage {

@@ -41,8 +41,8 @@ export function aiDecision(
           : `信任发件人：${signals.senderRule?.label}`,
     };
   }
-  if (signals.senderRule?.action === "digest") {
-    return { action: "digest", source: "rule", reason: `发件人规则：${signals.senderRule.label}` };
+  if (signals.senderRule?.action === "inbox") {
+    return { action: "inbox", source: "rule", reason: `发件人规则：${signals.senderRule.label}` };
   }
 
   if (policy.action === "quarantine") {
@@ -52,7 +52,7 @@ export function aiDecision(
           source: "ai",
           reason: `AI 判为${CATEGORY_NAME[c.category] ?? c.category}`,
         }
-      : { action: "digest", source: "ai", reason: "AI 拿不准是否为垃圾邮件，先放进早报" };
+      : { action: "inbox", source: "ai", reason: "AI 拿不准是否为垃圾邮件，先放入普通收件" };
   }
 
   if (rules.forwardVerification && (c.category === "verification" || detectedOtp)) {
@@ -61,10 +61,13 @@ export function aiDecision(
   if (rules.forwardHighImportance && c.importance === "high") {
     return { action: "forward", source: "ai", reason: "重要度高" };
   }
-  if (policy.action === "forward") {
-    return { action: "forward", source: "ai", reason: "这类邮件设为立即转发" };
+  if (c.needsFollowUp && c.category !== "promotion" && c.category !== "newsletter") {
+    return { action: "forward", source: "ai", reason: "AI 判断需要本人跟进，动态放入重点" };
   }
-  return { action: "digest", source: "ai", reason: "这类邮件设为放进早报" };
+  if (policy.action === "forward") {
+    return { action: "forward", source: "ai", reason: "这类邮件设为重点邮件" };
+  }
+  return { action: "inbox", source: "ai", reason: "归入普通收件" };
 }
 
 export function fallbackDecision(reason: string): Decision {

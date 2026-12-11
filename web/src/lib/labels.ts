@@ -5,30 +5,30 @@ import { HUE_PALETTES, type Hue, type Status } from "@/lib/tokens";
 
 export { CATEGORY_ORDER };
 
-export const SERIES: readonly Action[] = ["forward", "digest", "quarantine"];
+export const SERIES: readonly Action[] = ["forward", "inbox", "quarantine"];
 
 export const ACTION_STATUS: Record<Action, Status> = {
   forward: "info",
-  digest: "normal",
+  inbox: "normal",
   quarantine: "error",
 };
 
 export const STORED_ACTION_STATUS: Record<StoredAction, Status> = {
   forward: "info",
-  digest: "normal",
+  inbox: "normal",
   quarantine: "error",
   sent: "normal",
 };
 
 export const ACTION_HUE: Record<Action, Hue> = {
   forward: "sky",
-  digest: "peach",
+  inbox: "peach",
   quarantine: "coral",
 };
 
 export const SERIES_COLOR: Record<Action, string> = {
   forward: HUE_PALETTES.sky[500],
-  digest: HUE_PALETTES.peach[500],
+  inbox: HUE_PALETTES.peach[500],
   quarantine: HUE_PALETTES.coral[500],
 };
 

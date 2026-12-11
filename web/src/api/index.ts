@@ -2,6 +2,13 @@ export { isConflictError, isValidationError } from "./core/errors";
 export { queryClient } from "./core/query-client";
 export { useMe } from "./domains/auth";
 export {
+  glanceApi,
+  glanceKeys,
+  useGlance,
+  usePatchGlanceTodo,
+  useRefreshGlance,
+} from "./domains/glance";
+export {
   type AiTone,
   mailboxApi,
   type RemoteImagesMode,

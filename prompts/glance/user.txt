@@ -1,0 +1,24 @@
+分析参数：
+- 当前时间：{{now}}（时区：{{timezone}}）
+- 滑动窗口：最近 {{windowHours}} 小时（{{windowStart}} 至 {{windowEnd}}）
+- 纳入分析的未读邮件数：{{messageCount}} 封（其中系统已标记重点 {{focusCount}} 封，普通收件 {{normalCount}} 封）
+
+<existing_todos>
+{{#each existingTodos}}
+- fingerprint={{fingerprint}} | status={{status}} | title={{title}} | sourceIds={{sourceIds}}
+{{/each}}
+</existing_todos>
+
+<unread_emails>
+{{#each messages}}
+[{{index}}] id={{id}} | threadId={{threadId}} | action={{action}} | category={{category}} | importance={{importance}} | receivedAt={{receivedAt}}
+发件人：{{sender}}
+主题：{{subject}}
+AI 摘要：{{summary}}
+关键信息：{{keyInfoText}}
+正文片段：{{excerpt}}
+---
+{{/each}}
+</unread_emails>
+
+请输出符合要求的严格 JSON。

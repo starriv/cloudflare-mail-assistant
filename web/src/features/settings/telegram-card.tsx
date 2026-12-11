@@ -11,11 +11,8 @@ import { Tile } from "@/components/ui/tile";
 import { useToast } from "@/components/ui/toast";
 
 export interface TelegramCardProps {
-  settings: Pick<Settings, "telegramSummaries" | "telegramDigests" | "telegramQuiet">;
-  onChange: (
-    key: "telegramSummaries" | "telegramDigests" | "telegramQuiet",
-    value: boolean,
-  ) => void;
+  settings: Pick<Settings, "telegramSummaries" | "telegramQuiet">;
+  onChange: (key: "telegramSummaries" | "telegramQuiet", value: boolean) => void;
   headerMeta?: ReactNode;
 }
 
@@ -80,17 +77,12 @@ export function TelegramCard({ settings, onChange, headerMeta }: TelegramCardPro
             description={t("settings.telegram.pushInstantDesc")}
           />
           <Checkbox
-            checked={settings.telegramDigests}
-            onCheckedChange={(v) => onChange("telegramDigests", Boolean(v))}
-            label={t("settings.telegram.pushDigest")}
-          />
-          <Checkbox
             checked={settings.telegramQuiet}
             onCheckedChange={(v) => onChange("telegramQuiet", Boolean(v))}
             label={t("settings.telegram.quietMode")}
             description={t("settings.telegram.quietModeDesc")}
           />
-          {!ready && (settings.telegramSummaries || settings.telegramDigests) && (
+          {!ready && settings.telegramSummaries && (
             <p className="m-0 text-[12px] font-medium text-glaze-warn-fg">
               {t("settings.telegram.pendingConnectHint")}
             </p>
@@ -102,7 +94,7 @@ export function TelegramCard({ settings, onChange, headerMeta }: TelegramCardPro
             variant="secondary"
             size="sm"
             onClick={() =>
-              test.mutate("summary", {
+              test.mutate(undefined, {
                 onSuccess: () =>
                   toast({ title: t("settings.telegram.testSummarySent"), status: "normal" }),
               })
@@ -110,25 +102,7 @@ export function TelegramCard({ settings, onChange, headerMeta }: TelegramCardPro
             disabled={!ready || test.isPending}
           >
             <PaperPlaneTilt aria-hidden="true" size={14} weight="bold" />
-            {test.isPending && test.variables === "summary"
-              ? t("settings.telegram.sending")
-              : t("settings.telegram.testSummary")}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() =>
-              test.mutate("digest", {
-                onSuccess: () =>
-                  toast({ title: t("settings.telegram.testDigestSent"), status: "normal" }),
-              })
-            }
-            disabled={!ready || test.isPending}
-          >
-            <PaperPlaneTilt aria-hidden="true" size={14} weight="bold" />
-            {test.isPending && test.variables === "digest"
-              ? t("settings.telegram.sending")
-              : t("settings.telegram.testDigest")}
+            {test.isPending ? t("settings.telegram.sending") : t("settings.telegram.testSummary")}
           </Button>
           <Button
             variant="ghost"

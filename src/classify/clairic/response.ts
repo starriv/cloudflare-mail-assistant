@@ -75,6 +75,9 @@ export function toClassification(
   const tracking = cleanShort(answerValue(answers[FIELD.trackingNumber]), 40);
   if (tracking) keyInfo.trackingNumber = tracking;
 
+  const rawFollowUp = answerValue(answers[FIELD.needsFollowUp]);
+  const needsFollowUp = rawFollowUp === true || rawFollowUp === "true";
+
   return {
     category,
     importance,
@@ -83,5 +86,6 @@ export function toClassification(
     keyPoints: [],
     keyInfo,
     reason: `Clairic 判断，类别置信度 ${Math.round(confidence * 100)}%`,
+    needsFollowUp,
   };
 }

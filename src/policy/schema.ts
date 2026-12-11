@@ -32,15 +32,17 @@ export const SettingsSchema = z.object({
   immediateDelivery: z.enum(DELIVERY_MODES),
   retentionDays: z.number().int("请输入整数").min(1, "至少 1 天").max(3650, "不超过 3650 天"),
   telegramSummaries: z.boolean(),
-  telegramDigests: z.boolean(),
   telegramQuiet: z.boolean(),
+  glanceEnabled: z.boolean(),
+  glanceWindowHours: z.number().int("请输入整数").min(1, "至少 1 小时").max(168, "不超过 168 小时"),
+  glanceMaxMessages: z.number().int("请输入整数").min(5, "至少 5 封").max(100, "不超过 100 封"),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
 export const SENDER_MATCHES = ["address", "domain", "subject"] as const;
 export type SenderMatch = (typeof SENDER_MATCHES)[number];
 
-export const SENDER_ACTIONS = ["trust", "digest", "quarantine"] as const;
+export const SENDER_ACTIONS = ["trust", "inbox", "quarantine"] as const;
 export type SenderAction = (typeof SENDER_ACTIONS)[number];
 
 export const SenderRuleSchema = z

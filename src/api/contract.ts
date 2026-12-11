@@ -1,11 +1,31 @@
 import type { ApiScope } from "../domain/types";
 import type { V1MessageDetailDto, V1MessageSummaryDto } from "./dto";
 
+export type {
+  GlanceConfigDto,
+  GlanceImportantItem,
+  GlanceLowPriorityGroup,
+  GlanceNormalItem,
+  GlanceRefreshRequest,
+  GlanceReport,
+  GlanceResponse,
+  GlanceSourcePreview,
+  GlanceStateDto,
+  GlanceStatus,
+  GlanceSummary,
+  GlanceTodoDto,
+  GlanceTodoPriority,
+  GlanceTodoRecord,
+  GlanceTodoStatus,
+  GlanceUrgency,
+  PatchGlanceTodoRequest,
+  PatchGlanceTodoResponse,
+} from "../glance/types";
 export type { V1MessageDetailDto, V1MessageSummaryDto };
 
 export const MAILBOX_VIEWS = [
   "focus",
-  "digest",
+  "inbox",
   "quarantine",
   "snoozed",
   "sent",
@@ -17,7 +37,7 @@ export type MailboxView = (typeof MAILBOX_VIEWS)[number];
 
 export const INBOUND_MAILBOX_VIEWS = [
   "focus",
-  "digest",
+  "inbox",
   "snoozed",
   "starred",
   "archived",
@@ -50,7 +70,7 @@ export type BatchOp = (typeof BATCH_OPS)[number];
 
 export interface MailboxCounts {
   focusUnread: number;
-  digestPending: number;
+  inboxUnread: number;
   quarantineUnread: number;
   snoozedCount: number;
   totalUnread: number;

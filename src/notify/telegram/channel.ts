@@ -1,15 +1,13 @@
 import type { NoticeChannel, Template } from "../channel";
-import type { DigestNotice, Notice, SummaryNotice } from "../notice";
+import type { Notice, SummaryNotice } from "../notice";
 import type { TelegramApi } from "./api";
 import type { TelegramMessage } from "./templates";
 
 export interface TelegramChannelOptions {
   chatId: string;
   summaries: boolean;
-  digests: boolean;
   templates: {
     summary: Template<SummaryNotice, TelegramMessage>;
-    digest: Template<DigestNotice, TelegramMessage>;
   };
 }
 
@@ -22,14 +20,11 @@ export class TelegramChannel implements NoticeChannel {
   ) {}
 
   accepts(notice: Notice): boolean {
-    return notice.kind === "summary" ? this.opts.summaries : this.opts.digests;
+    return notice.kind === "summary" && this.opts.summaries;
   }
 
   async send(notice: Notice): Promise<void> {
-    const msg =
-      notice.kind === "summary"
-        ? this.opts.templates.summary.render(notice)
-        : this.opts.templates.digest.render(notice);
+    const msg = this.opts.templates.summary.render(notice);
     await this.api.sendMessage({
       chat_id: this.opts.chatId,
       text: msg.text,

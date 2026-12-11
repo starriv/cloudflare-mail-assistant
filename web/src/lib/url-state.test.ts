@@ -25,9 +25,9 @@ describe("URL 状态", () => {
   });
 
   it("序列化省略默认值，往返一致", () => {
-    const s = parseViewState("?range=30d&q=%E5%8F%91%E7%A5%A8&action=digest&escalated=1&id=abc");
+    const s = parseViewState("?range=30d&q=%E5%8F%91%E7%A5%A8&action=inbox&escalated=1&id=abc");
     expect(serializeViewState(s)).toBe(
-      "?range=30d&q=%E5%8F%91%E7%A5%A8&action=digest&escalated=1&id=abc",
+      "?range=30d&q=%E5%8F%91%E7%A5%A8&action=inbox&escalated=1&id=abc",
     );
     expect(serializeViewState(parseViewState(""))).toBe("");
   });
@@ -37,8 +37,9 @@ describe("URL 状态", () => {
     expect(hasActiveFilters(parseViewState("?escalated=1"))).toBe(true);
   });
 
-  it("解析独立页面路由（含收件箱与发件箱分离）", () => {
+  it("解析独立页面路由（含 AI 速览、收件箱与发件箱分离）", () => {
     expect(pageOf("/dashboard/")).toBe("overview");
+    expect(pageOf("/dashboard/glance")).toBe("glance");
     expect(pageOf("/dashboard/messages")).toBe("messages");
     expect(pageOf("/dashboard/messages/")).toBe("messages");
     expect(pageOf("/dashboard/sent")).toBe("sent");

@@ -2,22 +2,42 @@ import { toInboundEmail } from "./adapters/cloudflare-email";
 import { handleV1Api } from "./api/router";
 import {
   createDashboardDeps,
-  createDigestDeps,
   createEmailDeps,
+  createGlanceServiceFromConfig,
+  createMaintenanceDeps,
   createV1ApiDeps,
 } from "./container";
 import { handleDashboard } from "./dashboard/router";
 import { createLogger, errorFields } from "./lib/logger";
 import { handleEmail } from "./pipeline/handle-email";
-import { runDigest } from "./pipeline/run-digest";
+import { runMaintenance } from "./pipeline/run-maintenance";
 
 export default {
-  async email(message, env, _ctx) {
+  async email(message, env, ctx) {
     const logger = createLogger({ handler: "email" });
     const inbound = toInboundEmail(message);
     try {
       const deps = await createEmailDeps(env, logger);
-      await handleEmail(inbound, deps);
+      const outcome = await handleEmail(inbound, deps);
+      const settings = deps.policy.settings;
+      if (outcome.decision.action !== "quarantine" && settings?.glanceEnabled !== false) {
+        const svc = createGlanceServiceFromConfig(
+          env,
+          deps.config,
+          settings ?? { glanceEnabled: true, glanceWindowHours: 24, glanceMaxMessages: 50 },
+          logger,
+        );
+        ctx.waitUntil(
+          svc
+            .refresh({
+              trigger: "email",
+              triggerMessageId: outcome.id,
+            })
+            .catch((err) => {
+              logger.warn("glance_background_failed", errorFields(err));
+            }),
+        );
+      }
     } catch (err) {
       logger.error("email_failed", errorFields(err));
       throw err;
@@ -27,10 +47,10 @@ export default {
   async scheduled(controller, env, ctx) {
     const logger = createLogger({ handler: "scheduled", cron: controller.cron });
     ctx.waitUntil(
-      createDigestDeps(env, logger)
-        .then(runDigest)
+      createMaintenanceDeps(env, logger)
+        .then(runMaintenance)
         .catch((err) => {
-          logger.error("digest_failed", errorFields(err));
+          logger.error("maintenance_failed", errorFields(err));
           throw err;
         }),
     );

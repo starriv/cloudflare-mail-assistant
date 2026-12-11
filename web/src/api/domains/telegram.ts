@@ -6,12 +6,10 @@ import type {
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { http } from "../core/http";
 
-export type TelegramTestKind = "summary" | "digest";
-
 export const telegramApi = {
   status: (signal?: AbortSignal) => http.get<TelegramStatusResponse>("/telegram", { signal }),
   chats: () => http.get<TelegramChatsResponse>("/telegram/chats"),
-  test: (kind: TelegramTestKind) => http.post<TelegramTestResponse>("/telegram/test", { kind }),
+  test: () => http.post<TelegramTestResponse>("/telegram/test", {}),
 };
 
 export const telegramKeys = {
@@ -41,6 +39,6 @@ export function useTelegramChats() {
 
 export function useTelegramTest() {
   return useMutation({
-    mutationFn: (kind: TelegramTestKind) => telegramApi.test(kind),
+    mutationFn: () => telegramApi.test(),
   });
 }

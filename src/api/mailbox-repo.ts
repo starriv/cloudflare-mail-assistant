@@ -77,12 +77,6 @@ export interface SyncPage {
   resyncRequired: boolean;
 }
 
-export interface DigestQueue {
-  items: MessageRecord[];
-  pendingCount: number;
-  lastDigestAt: string | null;
-}
-
 export interface MailboxRepository {
   list(query: V1MessageQuery, now: Date): Promise<V1MessagePage>;
   get(id: string): Promise<MessageRecord | null>;
@@ -90,7 +84,6 @@ export interface MailboxRepository {
   sync(afterSeq: number, cursor?: { seq: number; id: string }, limit?: number): Promise<SyncPage>;
   patch(id: string, patch: MessagePatch, now: Date): Promise<MessageRecord | null>;
   batch(ids: string[], op: BatchOp, now: Date): Promise<BatchResult>;
-  listDigestQueue(limit: number): Promise<DigestQueue>;
   counts(now: Date): Promise<MailboxCounts>;
 }
 
@@ -114,10 +107,10 @@ export class D1MailboxRepository implements MailboxRepository {
         );
         binds.push(nowIso);
         break;
-      case "digest":
+      case "inbox":
         where.push(
           "direction = 'inbound'",
-          "action = 'digest'",
+          "action = 'inbox'",
           "archived_at IS NULL",
           "(snoozed_until IS NULL OR snoozed_until <= ?)",
         );
@@ -378,38 +371,13 @@ export class D1MailboxRepository implements MailboxRepository {
     return { affected, rawKeys: [] };
   }
 
-  async listDigestQueue(limit: number): Promise<DigestQueue> {
-    const [itemsRes, metaRes] = await this.db.batch([
-      this.db
-        .prepare(
-          `SELECT * FROM messages
-           WHERE direction = 'inbound' AND deleted_at IS NULL AND action = 'digest' AND digested_at IS NULL
-           ORDER BY received_at DESC LIMIT ?`,
-        )
-        .bind(limit),
-      this.db.prepare(
-        `SELECT
-          (SELECT count(*) FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND action = 'digest' AND digested_at IS NULL) AS pending,
-          (SELECT max(digested_at) FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL) AS last`,
-      ),
-    ]);
-
-    const items = ((itemsRes?.results ?? []) as Row[]).map(fromRow);
-    const meta = ((metaRes?.results ?? []) as { pending: number; last: string | null }[])[0];
-    return {
-      items,
-      pendingCount: meta?.pending ?? 0,
-      lastDigestAt: meta?.last ?? null,
-    };
-  }
-
   async counts(now: Date): Promise<MailboxCounts> {
     const nowIso = now.toISOString();
     const row = await this.db
       .prepare(
         `SELECT
           sum(CASE WHEN direction = 'inbound' AND action = 'forward' AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) AND is_read = 0 THEN 1 ELSE 0 END) AS focus_unread,
-          sum(CASE WHEN direction = 'inbound' AND action = 'digest' AND digested_at IS NULL AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) THEN 1 ELSE 0 END) AS digest_pending,
+          sum(CASE WHEN direction = 'inbound' AND action = 'inbox' AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) AND is_read = 0 THEN 1 ELSE 0 END) AS inbox_unread,
           sum(CASE WHEN direction = 'inbound' AND action = 'quarantine' AND archived_at IS NULL AND is_read = 0 THEN 1 ELSE 0 END) AS quarantine_unread,
           sum(CASE WHEN archived_at IS NULL AND snoozed_until IS NOT NULL AND snoozed_until > ? THEN 1 ELSE 0 END) AS snoozed_count,
           sum(CASE WHEN direction = 'inbound' AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) AND is_read = 0 THEN 1 ELSE 0 END) AS total_unread
@@ -418,7 +386,7 @@ export class D1MailboxRepository implements MailboxRepository {
       .bind(nowIso, nowIso, nowIso, nowIso)
       .first<{
         focus_unread: number | null;
-        digest_pending: number | null;
+        inbox_unread: number | null;
         quarantine_unread: number | null;
         snoozed_count: number | null;
         total_unread: number | null;
@@ -426,7 +394,7 @@ export class D1MailboxRepository implements MailboxRepository {
 
     return {
       focusUnread: row?.focus_unread ?? 0,
-      digestPending: row?.digest_pending ?? 0,
+      inboxUnread: row?.inbox_unread ?? 0,
       quarantineUnread: row?.quarantine_unread ?? 0,
       snoozedCount: row?.snoozed_count ?? 0,
       totalUnread: row?.total_unread ?? 0,

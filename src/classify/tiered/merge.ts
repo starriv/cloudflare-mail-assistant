@@ -16,5 +16,6 @@ export function mergeClassifications(
     keyPoints: reviewed.keyPoints.length ? reviewed.keyPoints : extracted.keyPoints,
     keyInfo,
     reason: reviewed.reason,
+    needsFollowUp: Boolean(reviewed.needsFollowUp ?? extracted.needsFollowUp),
   };
 }

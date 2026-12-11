@@ -185,3 +185,12 @@ export const UpsertDeviceSchema = z.object({
   label: z.string().trim().max(80).optional(),
   enabled: z.boolean().optional(),
 });
+
+export const RefreshGlanceSchema = z.object({
+  windowHours: z.number().int().min(1).max(168).optional(),
+});
+
+export const PatchGlanceTodoSchema = z.object({
+  status: z.enum(["open", "done", "dismissed"]),
+  markMessagesRead: z.boolean().optional(),
+});

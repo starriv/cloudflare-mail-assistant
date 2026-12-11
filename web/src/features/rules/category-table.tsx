@@ -19,7 +19,7 @@ export function CategoryTable({ categories, errors, tiered, onChange }: Category
   const { t } = useTranslation();
   const actionOptions: SelectOption[] = [
     { value: "forward", label: t("domain.actions.forward") },
-    { value: "digest", label: t("domain.actions.digest") },
+    { value: "inbox", label: t("domain.actions.inbox") },
     { value: "quarantine", label: t("domain.actions.quarantine") },
   ];
 

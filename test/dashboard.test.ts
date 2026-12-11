@@ -39,19 +39,29 @@ const record: MessageRecord = {
   auth: { spf: "pass", dkim: "pass", dmarc: "pass", authservId: "mx.cloudflare.net" },
   classifierTrace: { resolvedBy: "clairic+llm", escalation: "复核", steps: [] },
   rawKey: "2026/11/30/x.eml",
-  digestedAt: null,
   senderRuleId: null,
 };
 
 const stats: Stats = {
   total: 1,
-  byAction: { forward: 1, digest: 0, quarantine: 0 },
+  byAction: { forward: 1, inbox: 0, quarantine: 0 },
   byCategory: [{ category: "personal", count: 1 }],
   byPath: [{ path: "clairic+llm", count: 1 }],
   escalated: 1,
   fallback: 0,
   daily: [{ day: "2026-11-30", action: "forward", count: 1 }],
-  queue: { pending: 1, lastDigestAt: null },
+  glanceSummary: {
+    enabled: true,
+    status: "idle",
+    windowHours: 24,
+    windowMaxMessages: 50,
+    unreadInWindow: 1,
+    openTodos: 0,
+    importantCount: 0,
+    lastSucceededAt: null,
+    updatedAt: null,
+    lastError: null,
+  },
 };
 
 function makeDeps(overrides: Partial<DashboardDeps> = {}) {

@@ -15,7 +15,7 @@ export function StatTiles({ stats }: { stats: StatsResponse | undefined }) {
     const placeholders = [
       t("overview.kpi.total"),
       t("overview.kpi.forward"),
-      t("overview.kpi.digest"),
+      t("overview.kpi.inbox"),
       t("overview.kpi.quarantine"),
     ];
     return (
@@ -69,12 +69,12 @@ export function StatTiles({ stats }: { stats: StatsResponse | undefined }) {
       onClick: () => openMessages("forward"),
     },
     {
-      label: t("overview.kpi.digest"),
-      value: formatNumber(stats.byAction.digest, locale),
-      delta: share(stats.byAction.digest),
+      label: t("overview.kpi.inbox"),
+      value: formatNumber(stats.byAction.inbox, locale),
+      delta: share(stats.byAction.inbox),
       status: "normal",
       sub: "",
-      onClick: () => openMessages("digest"),
+      onClick: () => openMessages("inbox"),
     },
     {
       label: t("overview.kpi.quarantine"),

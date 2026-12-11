@@ -29,8 +29,10 @@ const BASE_SETTINGS: Settings = {
   immediateDelivery: "summary",
   retentionDays: 30,
   telegramSummaries: true,
-  telegramDigests: true,
   telegramQuiet: false,
+  glanceEnabled: true,
+  glanceWindowHours: 24,
+  glanceMaxMessages: 50,
 };
 
 describe("settings-sections helpers", () => {

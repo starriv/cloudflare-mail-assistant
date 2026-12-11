@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   PROMPT_TEMPLATES,
   PromptTemplateError,
+  renderGlanceSystem,
+  renderGlanceUser,
   renderRemoteImagesInstructions,
   renderRemoteImagesState,
   renderTemplate,
@@ -93,5 +95,50 @@ describe("prompts 模板引擎与邮件提示词渲染", () => {
     expect(renderTemplate("正文：{{body}}", { body: "文本里有 {{evil}} 和 {{bad tag}}" })).toBe(
       "正文：文本里有 {{evil}} 和 {{bad tag}}",
     );
+  });
+
+  it("正常渲染 AI 速览 system 与 user 模板并在缺少变量时抛错", () => {
+    const system = renderGlanceSystem();
+    expect(system).toContain("importantItems");
+    expect(system).toContain("todos");
+
+    const user = renderGlanceUser({
+      now: "2026-12-12T00:00:00Z",
+      timezone: "Asia/Shanghai",
+      windowHours: 24,
+      windowStart: "2026-12-11T00:00:00Z",
+      windowEnd: "2026-12-12T00:00:00Z",
+      messageCount: 1,
+      focusCount: 1,
+      normalCount: 0,
+      existingTodos: [
+        {
+          fingerprint: "pay-cf-bill",
+          status: "open",
+          title: "更换扣款银行卡",
+          sourceIds: "m1",
+        },
+      ],
+      messages: [
+        {
+          index: 1,
+          id: "m1",
+          threadId: "t1",
+          action: "forward",
+          category: "action_required",
+          importance: "high",
+          receivedAt: "2026-12-11T12:00:00Z",
+          sender: "Cloudflare <billing@cloudflare.com>",
+          subject: "Payment failed",
+          summary: "12 月账单扣款失败",
+          keyInfoText: "金额=$48.20",
+          excerpt: "Please update your card.",
+        },
+      ],
+    });
+    expect(user).toContain("滑动窗口：最近 24 小时");
+    expect(user).toContain("fingerprint=pay-cf-bill");
+    expect(user).toContain("[1] id=m1 | threadId=t1");
+    expect(() => renderGlanceUser({} as never)).toThrow(PromptTemplateError);
   });
 });

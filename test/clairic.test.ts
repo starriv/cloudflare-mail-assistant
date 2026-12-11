@@ -108,9 +108,17 @@ describe("toClassification", () => {
     expect(c.keyInfo.verificationCode).toBeUndefined();
   });
 
-  it("重要度无效时默认 normal", () => {
-    const c = toClassification({ ...answers, [FIELD.importance]: { value: "urgent" } }, input);
+  it("重要度无效时默认 normal，支持解析 needsFollowUp", () => {
+    const c = toClassification(
+      {
+        ...answers,
+        [FIELD.importance]: { value: "urgent" },
+        [FIELD.needsFollowUp]: { value: true, valid: true },
+      },
+      input,
+    );
     expect(c.importance).toBe("normal");
+    expect(c.needsFollowUp).toBe(true);
   });
 });
 

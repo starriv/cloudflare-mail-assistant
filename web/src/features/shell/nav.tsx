@@ -1,8 +1,8 @@
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
-import { GearSix, PaperPlaneTilt, SquaresFour, Tray } from "@phosphor-icons/react";
+import { GearSix, PaperPlaneTilt, Sparkle, SquaresFour, Tray } from "@phosphor-icons/react";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useDrafts, useMailboxCounts } from "@/api";
+import { useDrafts, useGlance, useMailboxCounts } from "@/api";
 import { CountBadge } from "@/components/ui/count-badge";
 import {
   SidebarGroup,
@@ -22,6 +22,7 @@ interface NavItem {
 
 export const MAILBOX_NAV_ITEMS: NavItem[] = [
   { page: "overview", icon: SquaresFour },
+  { page: "glance", icon: Sparkle },
   { page: "messages", icon: Tray },
   { page: "sent", icon: PaperPlaneTilt },
 ];
@@ -43,15 +44,24 @@ export function NavList({ current }: { current: Page }) {
   const { t } = useTranslation();
   const { setOpenMobile } = useSidebar();
   const counts = useMailboxCounts();
+  const glance = useGlance();
   const drafts = useDrafts();
   const inboxBadge = counts.data?.focusUnread ?? 0;
+  const glanceBadge = glance.data?.todos.filter((item) => item.status === "open").length ?? 0;
   const outboxBadge = drafts.data?.items.length ?? 0;
 
   function renderItems(items: NavItem[]) {
     return items.map(({ page, icon: Icon }) => {
       const active = page === current;
       const label = t(`nav.${page}`);
-      const badgeCount = page === "messages" ? inboxBadge : page === "sent" ? outboxBadge : 0;
+      const badgeCount =
+        page === "glance"
+          ? glanceBadge
+          : page === "messages"
+            ? inboxBadge
+            : page === "sent"
+              ? outboxBadge
+              : 0;
       return (
         <SidebarMenuItem key={page}>
           <SidebarMenuButton

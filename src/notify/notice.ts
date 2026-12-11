@@ -3,18 +3,12 @@ import type {
   Category,
   Classification,
   Importance,
-  MessageRecord,
   ParsedMail,
   Signals,
 } from "../domain/types";
 import { truncate } from "../lib/text";
-import { formatDate, formatDateTime, formatTime } from "../render/format";
-import {
-  CATEGORY_LABEL,
-  CATEGORY_ORDER,
-  IMPORTANCE_LABEL,
-  resolvedByLabel,
-} from "../render/labels";
+import { formatDateTime } from "../render/format";
+import { CATEGORY_LABEL, IMPORTANCE_LABEL, resolvedByLabel } from "../render/labels";
 
 export interface Fact {
   label: string;
@@ -92,83 +86,4 @@ export function toSummaryNotice(input: SummaryNoticeInput): SummaryNotice {
   };
 }
 
-export interface DigestItem {
-  id: string;
-  time: string;
-  sender: string;
-  subject: string;
-  summary: string | null;
-  reason: string;
-}
-
-export interface DigestGroup {
-  category: Category;
-  label: string;
-  items: DigestItem[];
-}
-
-export interface DigestNotice {
-  kind: "digest";
-  date: string;
-  title: string;
-  counts: { forwarded: number; pending: number; quarantined: number };
-  modelLine: string;
-  groups: DigestGroup[];
-  quarantined: DigestItem[];
-  forwarded: DigestItem[];
-}
-
-export function groupByCategory(records: MessageRecord[]): [Category, MessageRecord[]][] {
-  const map = new Map<Category, MessageRecord[]>();
-  for (const r of records) {
-    const cat = r.category ?? "notification";
-    const list = map.get(cat) ?? [];
-    list.push(r);
-    map.set(cat, list);
-  }
-  return CATEGORY_ORDER.filter((c) => map.has(c)).map((c) => [c, map.get(c) ?? []]);
-}
-
-export function toDigestNotice(
-  records: MessageRecord[],
-  now: Date,
-  timeZone: string,
-): DigestNotice {
-  const item = (r: MessageRecord): DigestItem => ({
-    id: r.id,
-    time: formatTime(new Date(r.receivedAt), timeZone),
-    sender: r.fromName ? `${r.fromName} <${r.fromAddress}>` : r.fromAddress,
-    subject: r.subject || "(无主题)",
-    summary: r.summary,
-    reason: r.decisionReason,
-  });
-  const pending = records.filter((r) => r.action === "digest");
-  const quarantined = records.filter((r) => r.action === "quarantine");
-  const forwarded = records.filter((r) => r.action === "forward");
-  const classified = records.filter((r) => r.classifierTrace);
-  const escalated = classified.filter((r) => r.classifierTrace?.escalation).length;
-  const date = formatDate(now, timeZone);
-
-  return {
-    kind: "digest",
-    date,
-    title: `邮件日报 ${date}：${pending.length} 封待看，${quarantined.length} 封已隔离`,
-    counts: {
-      forwarded: forwarded.length,
-      pending: pending.length,
-      quarantined: quarantined.length,
-    },
-    modelLine: classified.length
-      ? `AI 分类 ${classified.length} 封，其中 ${escalated} 封交给通用模型复核。`
-      : "",
-    groups: groupByCategory(pending).map(([category, items]) => ({
-      category,
-      label: CATEGORY_LABEL[category],
-      items: items.map(item),
-    })),
-    quarantined: quarantined.map(item),
-    forwarded: forwarded.map(item),
-  };
-}
-
-export type Notice = SummaryNotice | DigestNotice;
+export type Notice = SummaryNotice;

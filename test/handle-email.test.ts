@@ -65,7 +65,7 @@ describe("handleEmail", () => {
     expect(inbound.forwarded).toHaveLength(1);
   });
 
-  it("普通通知只入库等日报，不打扰", async () => {
+  it("普通通知只入库普通收件，不打扰", async () => {
     const deps = makeDeps();
     const inbound = new FakeInbound(eml());
     const out = await handleEmail(inbound, deps);
@@ -73,7 +73,7 @@ describe("handleEmail", () => {
     expect(inbound.forwarded).toHaveLength(0);
     expect(deps.mailer.sent).toHaveLength(0);
     const rec = deps.store.records.get(out.id);
-    expect(rec?.action).toBe("digest");
+    expect(rec?.action).toBe("inbox");
     expect(rec?.rawKey).toBe(`2026/11/30/${out.id}.eml`);
     expect(deps.archive.objects.has(rec?.rawKey ?? "")).toBe(true);
   });
