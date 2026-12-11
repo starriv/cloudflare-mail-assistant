@@ -13,11 +13,12 @@ import {
   TelegramLogo,
   Warning,
 } from "@phosphor-icons/react";
+import type { PolicyMeta } from "@server/dashboard/contract";
 import type { Settings } from "@server/policy/schema";
 import { cn } from "cn";
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useSettings } from "@/api";
+import { useRules, useSettings } from "@/api";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { InfoTip } from "@/components/info-tip";
 import { Button } from "@/components/ui/button";
@@ -33,19 +34,26 @@ import { usePolicyDraft } from "@/features/policy/use-policy-draft";
 import { LOCALE_LABELS, type Locale, resolveLocale, SUPPORTED_LOCALES, setLocale } from "@/i18n";
 import { useDateFormat } from "@/lib/format";
 import { type ThemePreference, useTheme } from "@/lib/theme";
-import { replaceSearch, useSearch } from "@/lib/url-state";
+import { replaceSearch, setNavigationGuard, useSearch } from "@/lib/url-state";
+import { AiSettingsPanel } from "./ai-settings-panel";
 import { ApiTokensCard } from "./api-tokens-card";
 import {
+  type AiTab,
+  applyRulesTabDefaults,
   applySectionDefaults,
+  DEFAULT_AI_TAB,
   DEFAULT_SETTINGS_SECTION,
   isPolicySection,
+  parseAiTab,
   parseSettingsSection,
+  rulesTabMatchesDefaults,
   SETTINGS_SECTIONS,
   type SettingsSection,
   sectionForError,
   sectionHasError,
   sectionIsDirty,
   sectionMatchesDefaults,
+  tabForRulesError,
 } from "./settings-sections";
 import { TelegramCard } from "./telegram-card";
 
@@ -88,21 +96,72 @@ function SectionHeader({
   );
 }
 
+function PolicySectionMeta({
+  meta,
+  atDefaults,
+  onResetDefaults,
+}: {
+  meta: PolicyMeta | null;
+  atDefaults: boolean;
+  onResetDefaults: () => void;
+}) {
+  const { t } = useTranslation();
+  const fmt = useDateFormat();
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <HueTag hue={meta ? "periwinkle" : "sky"} size="sm">
+        {meta ? t("policy.customConfig") : t("policy.defaultConfig")}
+      </HueTag>
+      {meta && <span className="text-[12px] text-glaze-muted">{fmt.short(meta.updatedAt)}</span>}
+      <Button variant="ghost" size="sm" disabled={atDefaults} onClick={onResetDefaults}>
+        <ArrowCounterClockwise aria-hidden="true" size={14} weight="bold" />
+        {t("settings.restoreSectionDefaults")}
+      </Button>
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
   const locale = resolveLocale(i18n.language);
-  const fmt = useDateFormat();
   const query = useSettings();
-  const draft = usePolicyDraft("settings", query.data);
+  const rulesQuery = useRules();
+  const draft = usePolicyDraft("settings", query.data, { manageGuard: false });
+  const rulesDraft = usePolicyDraft("rules", rulesQuery.data, { manageGuard: false });
   const theme = useTheme();
   const search = useSearch();
   const section = parseSettingsSection(search);
+  const aiTab = parseAiTab(search);
   const tabRefs = useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>({});
+
+  const anyDirty = draft.dirty || rulesDraft.dirty;
+  useEffect(() => {
+    setNavigationGuard(anyDirty ? () => true : null);
+    if (!anyDirty) return () => setNavigationGuard(null);
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      setNavigationGuard(null);
+    };
+  }, [anyDirty]);
 
   function selectSection(next: SettingsSection) {
     replaceSearch((params) => {
       if (next === DEFAULT_SETTINGS_SECTION) params.delete("section");
       else params.set("section", next);
+      if (next !== "ai") params.delete("tab");
+    });
+    if (typeof document !== "undefined") {
+      document.querySelector<HTMLElement>("[data-app-scroll]")?.scrollTo({ top: 0 });
+    }
+  }
+
+  function selectAiTab(next: AiTab) {
+    replaceSearch((params) => {
+      params.set("section", "ai");
+      if (next === DEFAULT_AI_TAB) params.delete("tab");
+      else params.set("tab", next);
     });
   }
 
@@ -148,12 +207,6 @@ export function SettingsPage() {
     },
   ];
 
-  const modeOptions: SegmentedOption<Settings["classifierMode"]>[] = [
-    { value: "tiered", label: t("settings.modeTiered") },
-    { value: "llm", label: t("settings.modeLlm") },
-    { value: "clairic", label: t("settings.modeClairic") },
-  ];
-
   const deliveryOptions: SegmentedOption<Settings["immediateDelivery"]>[] = [
     { value: "summary", label: t("settings.deliverySummary") },
     { value: "both", label: t("settings.deliveryBoth") },
@@ -184,32 +237,86 @@ export function SettingsPage() {
     draft.update((s) => ({ ...s, [key]: value }));
   const e = draft.errors;
   const ro = query.data.readonly;
-  const meta = query.data.meta;
 
-  const atSectionDefaults = sectionMatchesDefaults(section, d, query.data.defaults);
-  const headerMeta = isPolicySection(section) ? (
-    <div className="flex flex-wrap items-center gap-2">
-      <HueTag hue={meta ? "periwinkle" : "sky"} size="sm">
-        {meta ? t("policy.customConfig") : t("policy.defaultConfig")}
-      </HueTag>
-      {meta && <span className="text-[12px] text-glaze-muted">{fmt.short(meta.updatedAt)}</span>}
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={atSectionDefaults}
-        onClick={() =>
-          draft.update((cur) => applySectionDefaults(section, cur, query.data.defaults))
-        }
-      >
-        <ArrowCounterClockwise aria-hidden="true" size={14} weight="bold" />
-        {t("settings.restoreSectionDefaults")}
-      </Button>
-    </div>
+  const isRulesSubTab = section === "ai" && aiTab !== "models";
+  const headerMeta = isRulesSubTab ? (
+    rulesQuery.data && rulesDraft.draft ? (
+      <PolicySectionMeta
+        meta={rulesQuery.data.meta}
+        atDefaults={rulesTabMatchesDefaults(aiTab, rulesDraft.draft, rulesQuery.data.defaults)}
+        onResetDefaults={() => {
+          const defaults = rulesQuery.data.defaults;
+          rulesDraft.update((cur) => applyRulesTabDefaults(aiTab, cur, defaults));
+        }}
+      />
+    ) : undefined
+  ) : isPolicySection(section) ? (
+    <PolicySectionMeta
+      meta={query.data.meta}
+      atDefaults={sectionMatchesDefaults(section, d, query.data.defaults)}
+      onResetDefaults={() =>
+        draft.update((cur) => applySectionDefaults(section, cur, query.data.defaults))
+      }
+    />
   ) : undefined;
+
+  const combinedFeedback =
+    section === "ai" && aiTab !== "models"
+      ? (rulesDraft.feedback ?? draft.feedback)
+      : (draft.feedback ?? rulesDraft.feedback);
+
+  async function handleSaveAll(): Promise<boolean> {
+    if (!draft.dirty && draft.feedback) draft.clearFeedback();
+    if (!rulesDraft.dirty && rulesDraft.feedback) rulesDraft.clearFeedback();
+
+    if (
+      draft.dirty &&
+      !draft.validateDraft((errs) => {
+        const target = sectionForError(errs);
+        if (target === "ai") selectAiTab("models");
+        else if (target) selectSection(target);
+      })
+    ) {
+      return false;
+    }
+
+    if (
+      rulesDraft.dirty &&
+      !rulesDraft.validateDraft((errs) => {
+        selectAiTab(tabForRulesError(errs) ?? "senders");
+      })
+    ) {
+      return false;
+    }
+
+    let settingsSaved = false;
+    if (draft.dirty) {
+      const ok = await draft.submit(
+        (errs) => {
+          const target = sectionForError(errs);
+          if (target === "ai") selectAiTab("models");
+          else if (target) selectSection(target);
+        },
+        { silentSuccessToast: rulesDraft.dirty },
+      );
+      if (!ok) return false;
+      settingsSaved = true;
+    }
+    if (rulesDraft.dirty) {
+      const ok = await rulesDraft.submit(
+        (errs) => {
+          selectAiTab(tabForRulesError(errs) ?? "senders");
+        },
+        { silentSuccessToast: settingsSaved },
+      );
+      if (!ok) return false;
+    }
+    return true;
+  }
 
   return (
     <div className="flex flex-col gap-4">
-      {query.data.invalid && (
+      {(query.data.invalid || rulesQuery.data?.invalid) && (
         <div
           role="alert"
           className="flex items-center gap-2.5 rounded-inner bg-glaze-warn-bg px-4 py-3 text-[13px] font-medium text-glaze-warn-fg"
@@ -220,7 +327,7 @@ export function SettingsPage() {
       )}
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[232px_minmax(0,1fr)]">
-        <nav className="rounded-tile bg-glaze-card p-2 lg:sticky lg:top-4">
+        <nav className="rounded-tile bg-glaze-card p-2 lg:sticky lg:top-0">
           <div
             role="tablist"
             aria-label={t("settings.navAria")}
@@ -229,8 +336,14 @@ export function SettingsPage() {
             {SETTINGS_SECTIONS.map((id, idx) => {
               const Icon = SECTION_ICONS[id];
               const active = section === id;
-              const hasErr = sectionHasError(id, e);
-              const isDirty = sectionIsDirty(id, d, query.data.data);
+              const hasErr =
+                id === "ai"
+                  ? sectionHasError("ai", e) || Object.keys(rulesDraft.errors).length > 0
+                  : sectionHasError(id, e);
+              const isDirty =
+                id === "ai"
+                  ? sectionIsDirty("ai", d, query.data.data) || rulesDraft.dirty
+                  : sectionIsDirty(id, d, query.data.data);
 
               return (
                 <button
@@ -307,7 +420,7 @@ export function SettingsPage() {
                       </span>
                       <InfoTip>{t("settings.deliveryTip")}</InfoTip>
                     </div>
-                    <div>
+                    <div className="max-w-full overflow-x-auto pb-0.5">
                       <SegmentedControl
                         ariaLabel={t("settings.deliveryMode")}
                         size="sm"
@@ -341,135 +454,16 @@ export function SettingsPage() {
             )}
 
             {section === "ai" && (
-              <Tile size="f" tone="white" aria-labelledby="h-ai-engine" className="gap-5">
-                <SectionHeader
-                  headingId="h-ai-engine"
-                  title={t("settings.nav.ai")}
-                  description={t("settings.aiDesc")}
-                  trailing={headerMeta}
-                />
-
-                <div className="flex flex-col gap-5">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[13px] font-semibold text-glaze-ink">
-                        {t("settings.classifierMode")}
-                      </span>
-                      <InfoTip>{t("settings.classifierTip")}</InfoTip>
-                    </div>
-                    <div>
-                      <SegmentedControl
-                        ariaLabel={t("settings.classifierMode")}
-                        value={d.classifierMode}
-                        options={modeOptions}
-                        onValueChange={(v) => set("classifierMode", v)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                    <Field invalid={Boolean(e.llmModel)}>
-                      <FieldLabel htmlFor="settings-llm-model">{t("settings.llmModel")}</FieldLabel>
-                      <Input
-                        id="settings-llm-model"
-                        value={d.llmModel}
-                        onChange={(ev) => set("llmModel", ev.target.value)}
-                        list="llm-models"
-                        spellCheck={false}
-                        aria-invalid={e.llmModel ? true : undefined}
-                      />
-                      {e.llmModel && (
-                        <p
-                          role="alert"
-                          className="m-0 text-[12px] font-medium text-glaze-danger-fg"
-                        >
-                          {e.llmModel}
-                        </p>
-                      )}
-                    </Field>
-
-                    <Field invalid={Boolean(e.clairicModel)}>
-                      <FieldLabel htmlFor="settings-clairic-model">
-                        {t("settings.clairicModel")}
-                      </FieldLabel>
-                      <Input
-                        id="settings-clairic-model"
-                        value={d.clairicModel}
-                        onChange={(ev) => set("clairicModel", ev.target.value)}
-                        list="clairic-models"
-                        spellCheck={false}
-                        aria-invalid={e.clairicModel ? true : undefined}
-                      />
-                      {e.clairicModel && (
-                        <p
-                          role="alert"
-                          className="m-0 text-[12px] font-medium text-glaze-danger-fg"
-                        >
-                          {e.clairicModel}
-                        </p>
-                      )}
-                    </Field>
-
-                    <div className="flex flex-col gap-1.5">
-                      <NumberField
-                        label={t("settings.llmMaxChars")}
-                        value={Number.isFinite(d.maxBodyChars) ? d.maxBodyChars : null}
-                        onValueChange={(v) => set("maxBodyChars", toNumber(v))}
-                        unit={t("settings.unitChars")}
-                        min={500}
-                        max={50000}
-                        step={500}
-                        className="max-w-[240px]"
-                      />
-                      <span className="text-[12px] text-glaze-muted">
-                        {t("settings.llmMaxCharsHint")}
-                      </span>
-                      {e.maxBodyChars && (
-                        <p
-                          role="alert"
-                          className="m-0 text-[12px] font-medium text-glaze-danger-fg"
-                        >
-                          {e.maxBodyChars}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <NumberField
-                        label={t("settings.clairicMaxChars")}
-                        value={
-                          Number.isFinite(d.clairicMaxBodyChars) ? d.clairicMaxBodyChars : null
-                        }
-                        onValueChange={(v) => set("clairicMaxBodyChars", toNumber(v))}
-                        unit={t("settings.unitChars")}
-                        min={500}
-                        max={50000}
-                        step={500}
-                        className="max-w-[240px]"
-                      />
-                      <span className="text-[12px] text-glaze-muted">
-                        {t("settings.clairicMaxCharsHint")}
-                      </span>
-                      {e.clairicMaxBodyChars && (
-                        <p
-                          role="alert"
-                          className="m-0 text-[12px] font-medium text-glaze-danger-fg"
-                        >
-                          {e.clairicMaxBodyChars}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <datalist id="llm-models">
-                    <option value="@cf/meta/llama-3.3-70b-instruct-fp8-fast" />
-                  </datalist>
-                  <datalist id="clairic-models">
-                    <option value="@cf/cloudflare/clairic" />
-                    <option value="@cf/cloudflare/clairic-flash" />
-                  </datalist>
-                </div>
-              </Tile>
+              <AiSettingsPanel
+                tab={aiTab}
+                onTabChange={selectAiTab}
+                settings={d}
+                settingsErrors={e}
+                onSettingsChange={set}
+                rulesQuery={rulesQuery}
+                rulesDraft={rulesDraft}
+                headerMeta={headerMeta}
+              />
             )}
 
             {section === "gateway" && (
@@ -623,17 +617,18 @@ export function SettingsPage() {
           </div>
 
           <SaveBar
-            dirty={draft.dirty}
-            saving={draft.saving}
-            feedback={draft.feedback}
-            onSave={() =>
-              draft.submit((errs) => {
-                const target = sectionForError(errs);
-                if (target) selectSection(target);
-              })
-            }
-            onDiscard={draft.reset}
-            onReloadLatest={draft.reloadLatest}
+            dirty={anyDirty}
+            saving={draft.saving || rulesDraft.saving}
+            feedback={combinedFeedback}
+            onSave={handleSaveAll}
+            onDiscard={() => {
+              draft.reset();
+              rulesDraft.reset();
+            }}
+            onReloadLatest={() => {
+              if (draft.feedback?.kind === "conflict") draft.reloadLatest();
+              if (rulesDraft.feedback?.kind === "conflict") rulesDraft.reloadLatest();
+            }}
           />
         </div>
       </div>

@@ -25,7 +25,9 @@ function toErrors(issues: FieldIssue[], locale: Locale): FieldErrors {
 export function usePolicyDraft<K extends PolicyKind>(
   kind: K,
   server: { data: PolicyData[K]; meta: PolicyMeta | null } | undefined,
+  options: { manageGuard?: boolean } = {},
 ) {
+  const manageGuard = options.manageGuard ?? true;
   const { t, i18n } = useTranslation();
   const locale = resolveLocale(i18n.language);
   const [draft, setDraft] = useState<PolicyData[K] | null>(null);
@@ -55,6 +57,7 @@ export function usePolicyDraft<K extends PolicyKind>(
   );
 
   useEffect(() => {
+    if (!manageGuard) return;
     setNavigationGuard(dirty ? () => true : null);
     if (!dirty) return () => setNavigationGuard(null);
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -63,7 +66,7 @@ export function usePolicyDraft<K extends PolicyKind>(
       window.removeEventListener("beforeunload", onBeforeUnload);
       setNavigationGuard(null);
     };
-  }, [dirty]);
+  }, [dirty, manageGuard]);
 
   const validate = useCallback(
     (next: PolicyData[K]) => {
@@ -110,9 +113,9 @@ export function usePolicyDraft<K extends PolicyKind>(
     setLoadedFrom(label);
   }, []);
 
-  const submit = useCallback(
-    async (onValidationFail?: (errs: FieldErrors) => void): Promise<boolean> => {
-      if (!draft || !server) return false;
+  const validateDraft = useCallback(
+    (onValidationFail?: (errs: FieldErrors) => void): boolean => {
+      if (!draft) return false;
       const found = validate(draft);
       setErrors(found);
       if (Object.keys(found).length) {
@@ -124,13 +127,27 @@ export function usePolicyDraft<K extends PolicyKind>(
         focusFirstError();
         return false;
       }
+      return true;
+    },
+    [draft, validate, t],
+  );
+
+  const submit = useCallback(
+    async (
+      onValidationFail?: (errs: FieldErrors) => void,
+      opts?: { silentSuccessToast?: boolean },
+    ): Promise<boolean> => {
+      if (!draft || !server) return false;
+      if (!validateDraft(onValidationFail)) return false;
       try {
         await save.mutateAsync({ data: draft, baseUpdatedAt: server.meta?.updatedAt ?? null });
         setFeedback(null);
-        toast({
-          title: t("policy.savedToast"),
-          status: "normal",
-        });
+        if (!opts?.silentSuccessToast) {
+          toast({
+            title: t("policy.savedToast"),
+            status: "normal",
+          });
+        }
         return true;
       } catch (err) {
         if (isConflictError(err)) {
@@ -158,7 +175,7 @@ export function usePolicyDraft<K extends PolicyKind>(
         return false;
       }
     },
-    [draft, server, validate, save, toast, t, locale],
+    [draft, server, validateDraft, save, toast, t, locale],
   );
 
   return {
@@ -170,6 +187,7 @@ export function usePolicyDraft<K extends PolicyKind>(
     reloadLatest,
     load,
     loadedFrom,
+    validateDraft,
     submit,
     saving: save.isPending,
     feedback,

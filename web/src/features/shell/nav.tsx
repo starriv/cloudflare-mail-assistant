@@ -1,5 +1,5 @@
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
-import { GearSix, PaperPlaneTilt, Sparkle, SquaresFour, Tray } from "@phosphor-icons/react";
+import { GearSix, PaperPlaneTilt, SquaresFour, Tray } from "@phosphor-icons/react";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useDrafts, useMailboxCounts } from "@/api";
@@ -26,10 +26,7 @@ export const MAILBOX_NAV_ITEMS: NavItem[] = [
   { page: "sent", icon: PaperPlaneTilt },
 ];
 
-export const CONFIG_NAV_ITEMS: NavItem[] = [
-  { page: "rules", icon: Sparkle },
-  { page: "settings", icon: GearSix },
-];
+export const CONFIG_NAV_ITEMS: NavItem[] = [{ page: "settings", icon: GearSix }];
 
 export const NAV_ITEMS: NavItem[] = [...MAILBOX_NAV_ITEMS, ...CONFIG_NAV_ITEMS];
 

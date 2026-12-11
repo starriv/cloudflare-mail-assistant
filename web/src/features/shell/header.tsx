@@ -30,7 +30,7 @@ export function Header({ page }: { page: Page }) {
   ];
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 rounded-tile bg-glaze-card px-4 py-3 sm:px-6">
+    <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-tile bg-glaze-card px-4 py-3 sm:px-6">
       <div className="flex min-w-0 items-center gap-2.5">
         <SidebarTrigger />
         <h1 className="m-0 truncate font-glaze-display text-[19px] leading-tight font-extrabold tracking-[-0.02em] text-glaze-ink sm:text-[21px]">

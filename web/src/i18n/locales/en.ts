@@ -298,7 +298,7 @@ export const en: TranslationDict = {
     navAria: "Settings sections",
     nav: {
       delivery: "Mail Delivery",
-      ai: "AI Engine",
+      ai: "AI Settings",
       gateway: "AI Gateway",
       telegram: "Telegram",
       tokens: "Device Tokens",
@@ -308,6 +308,7 @@ export const en: TranslationDict = {
     unsavedDotLabel: "Unsaved changes",
     errorDotLabel: "Has validation errors",
     restoreSectionDefaults: "Reset section",
+    aiTabModels: "Models & Engine",
     preferencesTitle: "Preferences",
     preferencesDesc: "Language and theme are stored locally in this browser and apply immediately.",
     languageLabel: "Language",
@@ -323,8 +324,8 @@ export const en: TranslationDict = {
     deliveryBoth: "Summary + Raw Forward",
     deliveryForward: "Raw Forward Only",
     senderName: "Sender Display Name",
-    aiTitle: "AI Models & Gateway",
-    aiDesc: "Choose classifier mode, model IDs, and body length limits.",
+    aiTitle: "AI Settings",
+    aiDesc: "Manage classification models, sender rules, prompts, and review thresholds.",
     classifierMode: "Classifier Architecture",
     classifierTip:
       "Dual-AI runs fast extraction on every email and escalates uncertain or high-stakes cases to the LLM.",

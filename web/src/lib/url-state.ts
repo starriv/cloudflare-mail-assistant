@@ -121,6 +121,12 @@ export function replaceSearch(mutate: (params: URLSearchParams) => void): void {
   window.dispatchEvent(new Event(CHANGE));
 }
 
+export function replaceLocation(url: string): void {
+  window.history.replaceState(null, "", url);
+  lastLocation = `${window.location.pathname}${window.location.search}`;
+  window.dispatchEvent(new Event(CHANGE));
+}
+
 let guard: (() => boolean) | null = null;
 let pending: string | null = null;
 const pendingListeners = new Set<() => void>();

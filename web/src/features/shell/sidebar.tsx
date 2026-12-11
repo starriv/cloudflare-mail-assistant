@@ -28,7 +28,12 @@ export function Sidebar({ page }: { page: Page }) {
   }
 
   return (
-    <GlazeSidebar variant="floating" collapsible="icon" mobileTitle={t("brand.name")}>
+    <GlazeSidebar
+      variant="floating"
+      collapsible="icon"
+      mobileTitle={t("brand.name")}
+      className="top-0 h-[calc(100%-16px)]"
+    >
       <SidebarHeader
         className={
           collapsed ? "flex flex-col items-center gap-3 pt-4" : "flex flex-col gap-3.5 px-4 pt-4"

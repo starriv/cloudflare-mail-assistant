@@ -6,16 +6,19 @@ import { OverviewPage } from "@/features/overview/overview-page";
 import { LeaveDialog } from "@/features/policy/leave-dialog";
 import { AppShell } from "@/features/shell/app-shell";
 import { DateFormatProvider, DEFAULT_TIMEZONE } from "@/lib/format";
-import { CHANGE, hasActiveFilters, PAGE_PATH, usePage, useViewState } from "@/lib/url-state";
+import {
+  hasActiveFilters,
+  PAGE_PATH,
+  replaceLocation,
+  usePage,
+  useViewState,
+} from "@/lib/url-state";
 
 const MessagesPage = lazy(() =>
   import("@/features/messages/messages-page").then((m) => ({ default: m.MessagesPage })),
 );
 const SentPage = lazy(() =>
   import("@/features/sent/sent-page").then((m) => ({ default: m.SentPage })),
-);
-const RulesPage = lazy(() =>
-  import("@/features/rules/rules-page").then((m) => ({ default: m.RulesPage })),
 );
 const SettingsPage = lazy(() =>
   import("@/features/settings/settings-page").then((m) => ({ default: m.SettingsPage })),
@@ -32,16 +35,18 @@ export function App() {
 
   useEffect(() => {
     if (page === "overview" && (view.id || hasActiveFilters(view))) {
-      window.history.replaceState(null, "", `${PAGE_PATH.messages}${window.location.search}`);
-      window.dispatchEvent(new Event(CHANGE));
+      replaceLocation(`${PAGE_PATH.messages}${window.location.search}`);
       return;
     }
     if (page === "messages" && new URLSearchParams(window.location.search).get("view") === "sent") {
       const nextParams = new URLSearchParams(window.location.search);
       nextParams.delete("view");
       const qs = nextParams.toString();
-      window.history.replaceState(null, "", `${PAGE_PATH.sent}${qs ? `?${qs}` : ""}`);
-      window.dispatchEvent(new Event(CHANGE));
+      replaceLocation(`${PAGE_PATH.sent}${qs ? `?${qs}` : ""}`);
+      return;
+    }
+    if (page === "rules") {
+      replaceLocation(`${PAGE_PATH.settings}?section=ai&tab=senders`);
     }
   }, [page, view]);
 
@@ -63,7 +68,6 @@ export function App() {
         >
           {page === "messages" ? <MessagesPage /> : null}
           {page === "sent" ? <SentPage /> : null}
-          {page === "rules" ? <RulesPage /> : null}
           {page === "settings" ? <SettingsPage /> : null}
         </Suspense>
       </AppShell>
