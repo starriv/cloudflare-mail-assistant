@@ -107,6 +107,20 @@ export function usePage(): Page {
   return pageOf(useSyncExternalStore(subscribe, getPath));
 }
 
+export function useSearch(): string {
+  return useSyncExternalStore(subscribe, getSearch);
+}
+
+export function replaceSearch(mutate: (params: URLSearchParams) => void): void {
+  const params = new URLSearchParams(window.location.search);
+  mutate(params);
+  const qs = params.toString();
+  const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+  window.history.replaceState(null, "", url);
+  lastLocation = `${window.location.pathname}${window.location.search}`;
+  window.dispatchEvent(new Event(CHANGE));
+}
+
 let guard: (() => boolean) | null = null;
 let pending: string | null = null;
 const pendingListeners = new Set<() => void>();

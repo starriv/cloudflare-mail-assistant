@@ -1,5 +1,6 @@
 import { Copy, MagnifyingGlass, PaperPlaneTilt, TelegramLogo } from "@phosphor-icons/react";
 import type { Settings } from "@server/policy/schema";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useTelegramChats, useTelegramStatus, useTelegramTest } from "@/api";
 import { InfoTip } from "@/components/info-tip";
@@ -15,9 +16,10 @@ export interface TelegramCardProps {
     key: "telegramSummaries" | "telegramDigests" | "telegramQuiet",
     value: boolean,
   ) => void;
+  headerMeta?: ReactNode;
 }
 
-export function TelegramCard({ settings, onChange }: TelegramCardProps) {
+export function TelegramCard({ settings, onChange, headerMeta }: TelegramCardProps) {
   const { t } = useTranslation();
   const status = useTelegramStatus();
   const chats = useTelegramChats();
@@ -27,29 +29,32 @@ export function TelegramCard({ settings, onChange }: TelegramCardProps) {
   const ready = Boolean(s?.bot && s.chatId && !s.issue);
 
   return (
-    <Tile size="w" tone="white" aria-labelledby="h-telegram" className="justify-start gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2
-          id="h-telegram"
-          className="m-0 font-glaze-display text-[17.5px] font-extrabold text-glaze-ink"
-        >
-          {t("settings.telegram.title")}
-        </h2>
-        {status.isPending ? (
-          <span className="text-[12px] text-glaze-subtle">{t("settings.telegram.checking")}</span>
-        ) : ready ? (
-          <StatusPill status="normal" size="sm">
-            {t("settings.telegram.connected")}
-            {s?.bot ? ` · @${s.bot.username}` : ""}
-          </StatusPill>
-        ) : (
-          <span className="inline-flex items-center gap-1.5">
-            <StatusPill status="warning" size="sm">
-              {t("settings.telegram.disconnected")}
+    <Tile size="f" tone="white" aria-labelledby="h-telegram" className="justify-start gap-5">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2
+            id="h-telegram"
+            className="m-0 font-glaze-display text-[17.5px] font-extrabold text-glaze-ink"
+          >
+            {t("settings.telegram.title")}
+          </h2>
+          {status.isPending ? (
+            <span className="text-[12px] text-glaze-subtle">{t("settings.telegram.checking")}</span>
+          ) : ready ? (
+            <StatusPill status="normal" size="sm">
+              {t("settings.telegram.connected")}
+              {s?.bot ? ` · @${s.bot.username}` : ""}
             </StatusPill>
-            <InfoTip>{t("settings.telegram.setupTip")}</InfoTip>
-          </span>
-        )}
+          ) : (
+            <span className="inline-flex items-center gap-1.5">
+              <StatusPill status="warning" size="sm">
+                {t("settings.telegram.disconnected")}
+              </StatusPill>
+              <InfoTip>{t("settings.telegram.setupTip")}</InfoTip>
+            </span>
+          )}
+        </div>
+        {headerMeta}
       </header>
 
       <div className="flex flex-col gap-3.5">
