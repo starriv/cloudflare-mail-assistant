@@ -4,6 +4,7 @@ export { useMe } from "./domains/auth";
 export {
   type AiTone,
   mailboxApi,
+  type RemoteImagesMode,
   useAiDraft,
   useAiPolishDraft,
   useBatchMessages,

@@ -21,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import {
   type AiTone,
   mailboxApi,
+  type RemoteImagesMode,
   useAiDraft,
   useBatchMessages,
   useMailboxMessage,
@@ -172,7 +173,7 @@ export function MessageDetail({
           }
         }}
         side="right"
-        className="sm:w-[min(560px,calc(100vw-24px))]"
+        className="w-[calc(100vw-24px)] sm:w-[min(calc(100vw-24px),max(50vw,640px))]"
         title={title}
         description={
           query.data
@@ -845,13 +846,22 @@ function MailBodySection({
   fallbackText: string | null;
 }) {
   const { t } = useTranslation();
-  const [remoteImages, setRemoteImages] = useState(false);
+  const [remoteImages, setRemoteImages] = useState<RemoteImagesMode>("auto");
   const [mode, setMode] = useState<"html" | "text">("html");
   const htmlContainerRef = useRef<HTMLDivElement>(null);
 
   const query = useMessageBody(messageId, remoteImages, hasRaw);
   const data = query.data;
   const hasHtml = Boolean(data?.html);
+  const decisionSource = data?.remoteImagesDecision?.source;
+  const blockedLabel =
+    decisionSource === "ai"
+      ? t("mailbox.body.remoteBlockedByAi")
+      : decisionSource === "rule"
+        ? t("mailbox.body.remoteBlockedByRule")
+        : decisionSource === "manual"
+          ? t("mailbox.body.remoteBlockedByManual")
+          : t("mailbox.body.remoteBlocked");
 
   useEffect(() => {
     if (mode === "html" && data?.html && htmlContainerRef.current) {
@@ -889,21 +899,45 @@ function MailBodySection({
         <p className="m-0 text-[13px] text-glaze-danger-fg">{query.error.message}</p>
       ) : (
         <div className="flex flex-col gap-2.5">
-          {mode === "html" && hasHtml && data?.hasRemoteImages && !remoteImages && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-inner bg-glaze-active-bg px-3.5 py-2 text-[12px] text-glaze-active-fg">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <Image size={14} weight="bold" aria-hidden="true" />
-                {t("mailbox.body.remoteBlocked")}
-              </span>
-              <button
-                type="button"
-                onClick={() => setRemoteImages(true)}
-                className="cursor-pointer rounded-full bg-glaze-popup px-2.5 py-0.5 text-[11.5px] font-bold text-glaze-active-fg shadow-xs hover:brightness-95"
-              >
-                {t("mailbox.body.showRemote")}
-              </button>
-            </div>
-          )}
+          {mode === "html" &&
+            hasHtml &&
+            data?.hasRemoteImages &&
+            (!data.remoteImagesShown ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-inner bg-glaze-active-bg px-3.5 py-2 text-[12px] text-glaze-active-fg">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <Image size={14} weight="bold" aria-hidden="true" />
+                  {blockedLabel}
+                </span>
+                <button
+                  type="button"
+                  disabled={query.isFetching}
+                  onClick={() => setRemoteImages("show")}
+                  className="cursor-pointer rounded-full bg-glaze-popup px-2.5 py-0.5 text-[11.5px] font-bold text-glaze-active-fg shadow-xs hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {t("mailbox.body.showRemote")}
+                </button>
+              </div>
+            ) : decisionSource === "ai" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-inner bg-glaze-soft px-3.5 py-1.5 text-[12px] text-glaze-muted">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <Sparkle
+                    size={13}
+                    weight="fill"
+                    className="text-glaze-active-icon"
+                    aria-hidden="true"
+                  />
+                  {t("mailbox.body.remoteShownByAi")}
+                </span>
+                <button
+                  type="button"
+                  disabled={query.isFetching}
+                  onClick={() => setRemoteImages("block")}
+                  className="cursor-pointer rounded-full bg-glaze-popup px-2.5 py-0.5 text-[11.5px] font-semibold text-glaze-label shadow-xs hover:text-glaze-ink disabled:cursor-wait disabled:opacity-60"
+                >
+                  {t("mailbox.body.hideRemote")}
+                </button>
+              </div>
+            ) : null)}
 
           {mode === "html" && hasHtml ? (
             <div

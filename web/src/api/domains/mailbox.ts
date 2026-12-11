@@ -3,6 +3,8 @@ import type {
   KeyInfoField,
   MailboxCounts,
   MailboxView,
+  RemoteImagesDecision,
+  RemoteImagesMode,
   V1MessageDetailDto,
   V1MessageSummaryDto,
 } from "@server/api/contract";
@@ -43,11 +45,15 @@ export interface MailboxMessagesResponse {
   nextCursor: string | null;
 }
 
+export type { RemoteImagesDecision, RemoteImagesMode };
+
 export interface MessageBodyResponse {
   id: string;
   text: string;
   html: string | null;
   hasRemoteImages: boolean;
+  remoteImagesShown: boolean;
+  remoteImagesDecision: RemoteImagesDecision | null;
   attachments: {
     id: string;
     filename: string;
@@ -152,9 +158,11 @@ export const mailboxApi = {
   detail: (id: string, signal?: AbortSignal) =>
     http.get<V1MessageDetailDto>(`/mailbox/messages/${encodeURIComponent(id)}`, { signal }),
 
-  body: (id: string, remoteImages: boolean, signal?: AbortSignal) =>
+  body: (id: string, remoteImages: RemoteImagesMode, signal?: AbortSignal) =>
     http.get<MessageBodyResponse>(`/mailbox/messages/${encodeURIComponent(id)}/body`, {
-      params: { remoteImages: remoteImages ? "1" : undefined },
+      params: {
+        remoteImages: remoteImages === "show" ? "1" : remoteImages === "block" ? "0" : "auto",
+      },
       signal,
     }),
 
@@ -233,7 +241,8 @@ export const mailboxKeys = {
   details: () => [...mailboxKeys.all, "detail"] as const,
   detail: (id: string) => [...mailboxKeys.details(), id] as const,
   bodies: () => [...mailboxKeys.all, "body"] as const,
-  body: (id: string, remoteImages: boolean) => [...mailboxKeys.bodies(), id, remoteImages] as const,
+  body: (id: string, remoteImages: RemoteImagesMode) =>
+    [...mailboxKeys.bodies(), id, remoteImages] as const,
   threads: () => [...mailboxKeys.all, "thread"] as const,
   thread: (threadId: string) => [...mailboxKeys.threads(), threadId] as const,
   drafts: () => [...mailboxKeys.all, "drafts"] as const,
@@ -270,11 +279,14 @@ export function useMailboxMessage(id: string) {
   });
 }
 
-export function useMessageBody(id: string, remoteImages: boolean, enabled = true) {
+export function useMessageBody(id: string, remoteImages: RemoteImagesMode, enabled = true) {
   return useQuery({
     queryKey: mailboxKeys.body(id, remoteImages),
     queryFn: ({ signal }) => mailboxApi.body(id, remoteImages, signal),
     enabled: id !== "" && enabled,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 

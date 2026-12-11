@@ -1,10 +1,29 @@
-import { type AiRunner, callModel } from "../classify/runtime";
+import { extractAnswers } from "../classify/clairic/response";
+import { type AiRunner, ClassificationError, callModel } from "../classify/runtime";
 import type { AiGatewayConfig } from "../config";
 import type { MessageRecord } from "../domain/types";
+import { singleLine, truncate } from "../lib/text";
+import type { RemoteImageInfo } from "../mail/sanitize-html";
+import {
+  type RemoteImageSampleVars,
+  renderRemoteImagesInstructions,
+  renderRemoteImagesState,
+} from "../prompts";
 
 export interface DraftGenerationResult {
   subject: string;
   textBody: string;
+}
+
+export interface RemoteImagesDecisionInput {
+  record: MessageRecord;
+  textExcerpt: string;
+  remoteImages: RemoteImageInfo[];
+}
+
+export interface RemoteImagesAiResult {
+  allow: boolean;
+  confidence: number;
 }
 
 export interface AiMailAssistant {
@@ -23,7 +42,13 @@ export interface AiMailAssistant {
     tone?: string;
     language?: string;
   }): Promise<DraftGenerationResult>;
+
+  decideRemoteImages(input: RemoteImagesDecisionInput): Promise<RemoteImagesAiResult>;
 }
+
+const REMOTE_IMAGE_FIELD = "show_remote_images";
+const REMOTE_IMAGE_SHOW_MIN_CONFIDENCE = 0.6;
+const MAX_SAMPLED_IMAGES = 8;
 
 export class WorkersAiMailAssistant implements AiMailAssistant {
   constructor(
@@ -31,6 +56,8 @@ export class WorkersAiMailAssistant implements AiMailAssistant {
     private readonly model: string,
     private readonly gateway: AiGatewayConfig | null,
     private readonly timeoutMs = 25_000,
+    private readonly fastModel = "@cf/cloudflare/clairic",
+    private readonly fastTimeoutMs = 3_500,
   ) {}
 
   async generateReplyDraft(input: {
@@ -103,6 +130,90 @@ export class WorkersAiMailAssistant implements AiMailAssistant {
     ].join("\n");
 
     return this.runJson(system, user, input.subject, undefined);
+  }
+
+  async decideRemoteImages(input: RemoteImagesDecisionInput): Promise<RemoteImagesAiResult> {
+    if (input.remoteImages.length === 0) {
+      return { allow: false, confidence: 1 };
+    }
+
+    const trackingPixels: RemoteImageInfo[] = [];
+    const contentImages: RemoteImageInfo[] = [];
+    for (const img of input.remoteImages) {
+      if (isTrackingPixel(img)) {
+        trackingPixels.push(img);
+      } else {
+        contentImages.push(img);
+      }
+    }
+
+    const sampled = [
+      ...dedupeImageSamples(contentImages),
+      ...dedupeImageSamples(trackingPixels),
+    ].slice(0, MAX_SAMPLED_IMAGES);
+
+    const r = input.record;
+    const senderRaw = r.fromName ? `${r.fromName} <${r.fromAddress}>` : r.fromAddress;
+    const state = renderRemoteImagesState({
+      spf: r.auth.spf,
+      dkim: r.auth.dkim,
+      dmarc: r.auth.dmarc,
+      action: r.action,
+      decisionSource: r.decisionSource,
+      category: r.category ?? "unknown",
+      importance: r.importance ?? "normal",
+      sender: sanitizePromptText(senderRaw, 120),
+      subject: sanitizePromptText(r.subject || "(无主题)", 160),
+      summary: sanitizePromptText(r.summary || r.snippet || "无", 240),
+      totalImages: input.remoteImages.length,
+      trackingPixelCount: trackingPixels.length,
+      contentImageCount: contentImages.length,
+      images: sampled,
+      bodyExcerpt: sanitizePromptText(input.textExcerpt || "无", 600),
+    });
+
+    const instructions = renderRemoteImagesInstructions();
+    const raw = await callModel(
+      this.ai,
+      {
+        model: this.fastModel,
+        maxBodyChars: 1500,
+        timeoutMs: this.fastTimeoutMs,
+        gateway: this.gateway,
+      },
+      {
+        state,
+        fields: {
+          [REMOTE_IMAGE_FIELD]: {
+            type: "enum",
+            enum: ["show", "block"],
+            nullable: false,
+            instructions,
+          },
+        },
+      },
+      r.id,
+    );
+
+    const answers = extractAnswers(raw);
+    const answer = answers[REMOTE_IMAGE_FIELD];
+    if (
+      !answer ||
+      answer.valid === false ||
+      (answer.value !== "show" && answer.value !== "block")
+    ) {
+      throw new ClassificationError("Clairic 未给出有效的远程图片展示决策");
+    }
+
+    const confidence =
+      typeof answer.confidence === "number" && Number.isFinite(answer.confidence)
+        ? Math.min(1, Math.max(0, answer.confidence))
+        : 0;
+
+    return {
+      allow: answer.value === "show" && confidence >= REMOTE_IMAGE_SHOW_MIN_CONFIDENCE,
+      confidence,
+    };
   }
 
   private async runJson(
@@ -220,4 +331,70 @@ function escapeTag(value: string): string {
   return value.replace(/<\/?(untrusted_email|user_instruction|draft)\s*>/gi, (m) =>
     m.replace(/</g, "&lt;").replace(/>/g, "&gt;"),
   );
+}
+
+function isTrackingPixel(img: RemoteImageInfo): boolean {
+  return (
+    img.hidden || (img.width !== null && img.width <= 2) || (img.height !== null && img.height <= 2)
+  );
+}
+
+function formatImageDimensions(img: RemoteImageInfo): string {
+  if (img.width !== null && img.height !== null) return `${img.width}x${img.height}`;
+  if (img.width !== null) return `宽${img.width}`;
+  if (img.height !== null) return `高${img.height}`;
+  return "未声明";
+}
+
+function sanitizePromptText(value: string, maxLen: number): string {
+  const neutralized = singleLine(value).replaceAll("【", "[").replaceAll("】", "]");
+  return truncate(neutralized, maxLen) || "无";
+}
+
+function toRemoteImageSample(img: RemoteImageInfo): RemoteImageSampleVars {
+  let host = "invalid";
+  let path = "/";
+  let hasQuery = "否";
+  try {
+    const parsed = new URL(img.url);
+    host = parsed.hostname || "unknown";
+    path = sanitizePromptText(parsed.pathname || "/", 80);
+    hasQuery = parsed.search ? "是" : "否";
+  } catch {
+    host = "invalid";
+    path = "/";
+    hasQuery = "否";
+  }
+  return {
+    host,
+    path,
+    dimensions: formatImageDimensions(img),
+    alt: img.alt ? sanitizePromptText(img.alt, 60) : "无",
+    hasQuery,
+    count: 1,
+  };
+}
+
+function dedupeImageSamples(images: readonly RemoteImageInfo[]): RemoteImageSampleVars[] {
+  const byPath = new Map<string, RemoteImageSampleVars>();
+  for (const img of images) {
+    const sample = toRemoteImageSample(img);
+    const key = `${sample.host}\0${sample.path}`;
+    const existing = byPath.get(key);
+    if (!existing) {
+      byPath.set(key, sample);
+      continue;
+    }
+    existing.count += 1;
+    if (existing.alt === "无" && sample.alt !== "无") {
+      existing.alt = sample.alt;
+    }
+    if (existing.dimensions === "未声明" && sample.dimensions !== "未声明") {
+      existing.dimensions = sample.dimensions;
+    }
+    if (sample.hasQuery === "是") {
+      existing.hasQuery = "是";
+    }
+  }
+  return [...byPath.values()];
 }

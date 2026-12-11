@@ -47,4 +47,55 @@ describe("sanitizeMailHtml", () => {
     expect(sanitizeMailHtml("ok<!-- <img src=https://t/x> -->").html).toBe("ok");
     expect(sanitizeMailHtml('ok<img src="https://t/x').html).toBe("ok");
   });
+
+  it("提取远程图片元信息并忽略 data/cid 内联图片", () => {
+    const r = sanitizeMailHtml(
+      [
+        '<img alt="Order &amp; Banner" width="600px" height="200" src="//cdn.example/banner.png">',
+        '<img src="https://track.example/pixel.gif?id=1" width="1" height="1">',
+        '<img src="https://cdn.example/responsive.jpg" width="100%" alt="   ">',
+        '<img src="data:image/png;base64,iVBORw0KGgo=" alt="inline">',
+        '<img src="cid:logo@example.com" alt="cid">',
+      ].join(""),
+    );
+    expect(r.hasRemoteImages).toBe(true);
+    expect(r.remoteImages).toEqual([
+      {
+        url: "https://cdn.example/banner.png",
+        alt: "Order & Banner",
+        width: 600,
+        height: 200,
+        hidden: false,
+      },
+      {
+        url: "https://track.example/pixel.gif?id=1",
+        alt: null,
+        width: 1,
+        height: 1,
+        hidden: false,
+      },
+      {
+        url: "https://cdn.example/responsive.jpg",
+        alt: null,
+        width: null,
+        height: null,
+        hidden: false,
+      },
+    ]);
+  });
+
+  it("识别内联 style 中的追踪像素尺寸与隐藏样式", () => {
+    const r = sanitizeMailHtml(
+      [
+        '<img src="https://track.example/s.gif" style="width: 1px !important; height: 1px; display: none;">',
+        '<img src="https://track.example/v.gif" style="visibility: hidden">',
+        '<img src="https://track.example/o.gif" style="opacity: 0.0">',
+      ].join(""),
+    );
+    expect(r.remoteImages).toEqual([
+      { url: "https://track.example/s.gif", alt: null, width: 1, height: 1, hidden: true },
+      { url: "https://track.example/v.gif", alt: null, width: null, height: null, hidden: true },
+      { url: "https://track.example/o.gif", alt: null, width: null, height: null, hidden: true },
+    ]);
+  });
 });

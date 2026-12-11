@@ -1,6 +1,6 @@
 import { ClassificationError } from "../classify/runtime";
 import { handlePolicyApi, type PolicyApiDeps } from "../dashboard/policy-api";
-import type { ApiScope, DraftAttachment } from "../domain/types";
+import type { ApiScope, DraftAttachment, MessageRecord } from "../domain/types";
 import { domainOf } from "../lib/address";
 import type { Logger } from "../lib/logger";
 import { parseMailBody } from "../mail/parse";
@@ -11,6 +11,7 @@ import type { Mailer, MessageStore, RawArchive } from "../ports";
 import type { AiMailAssistant, DraftGenerationResult } from "./ai-assistant";
 import { type AttachmentsRepository, toPublicAttachment } from "./attachments-repo";
 import { type ApiPrincipal, authenticateV1, hasScope, type TokenStore } from "./auth";
+import type { RemoteImagesDecision } from "./contract";
 import type { DevicesRepository } from "./devices-repo";
 import type { DraftsRepository } from "./drafts-repo";
 import { toV1DetailDto, toV1SummaryDto } from "./dto";
@@ -354,6 +355,8 @@ async function dispatch(
           text: record.snippet ?? record.summary ?? "",
           html: null,
           hasRemoteImages: false,
+          remoteImagesShown: false,
+          remoteImagesDecision: null,
           attachments: [],
         });
       }
@@ -361,13 +364,20 @@ async function dispatch(
       if (!stream) throw new ApiError(404, "NOT_FOUND", "邮件原文已过期删除");
       const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
       const parsed = await parseMailBody(bytes);
-      const allowRemoteImages = params.get("remoteImages") === "1";
-      const sanitized = parsed.html ? sanitizeMailHtml(parsed.html, { allowRemoteImages }) : null;
+      const resolvedHtml = await resolveBodyHtml({
+        record,
+        rawHtml: parsed.html,
+        textExcerpt: parsed.text,
+        remoteImagesParam: params.get("remoteImages"),
+        deps,
+      });
       return apiJson({
         id: record.id,
         text: parsed.text,
-        html: sanitized ? sanitized.html : null,
-        hasRemoteImages: sanitized ? sanitized.hasRemoteImages : false,
+        html: resolvedHtml.html,
+        hasRemoteImages: resolvedHtml.hasRemoteImages,
+        remoteImagesShown: resolvedHtml.remoteImagesShown,
+        remoteImagesDecision: resolvedHtml.remoteImagesDecision,
         attachments: parsed.attachments.map((a) => ({
           id: a.id,
           filename: a.filename,
@@ -803,6 +813,138 @@ async function dispatch(
   }
 
   throw new ApiError(404, "NOT_FOUND", "接口不存在");
+}
+
+async function resolveBodyHtml(args: {
+  record: MessageRecord;
+  rawHtml: string | null;
+  textExcerpt: string;
+  remoteImagesParam: string | null;
+  deps: V1ApiDeps;
+}): Promise<{
+  html: string | null;
+  hasRemoteImages: boolean;
+  remoteImagesShown: boolean;
+  remoteImagesDecision: RemoteImagesDecision | null;
+}> {
+  if (!args.rawHtml) {
+    return {
+      html: null,
+      hasRemoteImages: false,
+      remoteImagesShown: false,
+      remoteImagesDecision: null,
+    };
+  }
+
+  const mode = args.remoteImagesParam;
+  if (mode === "1" || mode === "show") {
+    const sanitized = sanitizeMailHtml(args.rawHtml, { allowRemoteImages: true });
+    return {
+      html: sanitized.html,
+      hasRemoteImages: sanitized.hasRemoteImages,
+      remoteImagesShown: sanitized.hasRemoteImages,
+      remoteImagesDecision: sanitized.hasRemoteImages
+        ? { decision: "show", source: "manual" }
+        : null,
+    };
+  }
+
+  if (mode === "0" || mode === "block") {
+    const sanitized = sanitizeMailHtml(args.rawHtml, { allowRemoteImages: false });
+    return {
+      html: sanitized.html,
+      hasRemoteImages: sanitized.hasRemoteImages,
+      remoteImagesShown: false,
+      remoteImagesDecision: sanitized.hasRemoteImages
+        ? { decision: "block", source: "manual" }
+        : null,
+    };
+  }
+
+  const blocked = sanitizeMailHtml(args.rawHtml, { allowRemoteImages: false });
+  if (!blocked.hasRemoteImages) {
+    return {
+      html: blocked.html,
+      hasRemoteImages: false,
+      remoteImagesShown: false,
+      remoteImagesDecision: null,
+    };
+  }
+
+  if (mode !== "auto") {
+    return {
+      html: blocked.html,
+      hasRemoteImages: true,
+      remoteImagesShown: false,
+      remoteImagesDecision: { decision: "block", source: "default" },
+    };
+  }
+
+  if (args.record.direction === "outbound") {
+    const allowed = sanitizeMailHtml(args.rawHtml, { allowRemoteImages: true });
+    return {
+      html: allowed.html,
+      hasRemoteImages: true,
+      remoteImagesShown: true,
+      remoteImagesDecision: { decision: "show", source: "rule" },
+    };
+  }
+
+  if (
+    args.record.action === "quarantine" ||
+    args.record.category === "spam" ||
+    args.record.category === "phishing"
+  ) {
+    return {
+      html: blocked.html,
+      hasRemoteImages: true,
+      remoteImagesShown: false,
+      remoteImagesDecision: { decision: "block", source: "rule" },
+    };
+  }
+
+  if (!args.deps.ai) {
+    return {
+      html: blocked.html,
+      hasRemoteImages: true,
+      remoteImagesShown: false,
+      remoteImagesDecision: { decision: "block", source: "fallback" },
+    };
+  }
+
+  try {
+    const aiResult = await args.deps.ai.decideRemoteImages({
+      record: args.record,
+      textExcerpt: args.textExcerpt,
+      remoteImages: blocked.remoteImages,
+    });
+    if (aiResult.allow) {
+      const allowed = sanitizeMailHtml(args.rawHtml, { allowRemoteImages: true });
+      return {
+        html: allowed.html,
+        hasRemoteImages: true,
+        remoteImagesShown: true,
+        remoteImagesDecision: { decision: "show", source: "ai", confidence: aiResult.confidence },
+      };
+    }
+    return {
+      html: blocked.html,
+      hasRemoteImages: true,
+      remoteImagesShown: false,
+      remoteImagesDecision: { decision: "block", source: "ai", confidence: aiResult.confidence },
+    };
+  } catch (err) {
+    args.deps.logger.warn("remote_images_decision_failed", {
+      id: args.record.id,
+      error: String(err),
+    });
+    return {
+      html: blocked.html,
+      hasRemoteImages: true,
+      remoteImagesShown: false,
+      remoteImagesDecision: { decision: "block", source: "fallback" },
+    };
+  }
 }
 
 function makeSendDeps(deps: V1ApiDeps) {

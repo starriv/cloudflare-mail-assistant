@@ -435,7 +435,12 @@ export const zhTW: TranslationDict = {
       loading: "正在解析歸檔內文…",
       empty: "暫無內文內容",
       remoteBlocked: "已自動攔截外部追蹤圖片以保護隱私",
+      remoteBlockedByAi: "AI 判斷存在追蹤或風險，已攔截外部圖片",
+      remoteBlockedByRule: "該郵件已攔截或疑似垃圾/釣魚，預設封鎖外部圖片",
+      remoteBlockedByManual: "已手動隱藏外部圖片",
+      remoteShownByAi: "AI 已評估安全並自動顯示外部圖片",
       showRemote: "顯示圖片",
+      hideRemote: "隱藏圖片",
       attachmentsTitle: "附件（{{count}}）",
     },
     thread: {

@@ -4,9 +4,14 @@ import { describe, expect, it } from "vitest";
 import { D1DashboardRepository } from "../src/adapters/d1-dashboard";
 import { D1PolicyStore } from "../src/adapters/d1-policy-store";
 import { D1MessageStore } from "../src/adapters/d1-store";
-import type { AiMailAssistant } from "../src/api/ai-assistant";
+import type {
+  AiMailAssistant,
+  RemoteImagesAiResult,
+  RemoteImagesDecisionInput,
+} from "../src/api/ai-assistant";
 import { D1AttachmentsRepository } from "../src/api/attachments-repo";
 import { D1TokenStore } from "../src/api/auth";
+import type { RemoteImagesDecision } from "../src/api/contract";
 import { D1DevicesRepository } from "../src/api/devices-repo";
 import { D1DraftsRepository } from "../src/api/drafts-repo";
 import { D1IdempotencyRepository } from "../src/api/idempotency-repo";
@@ -105,6 +110,11 @@ class MemoryR2 {
 
 class FakeAiAssistant implements AiMailAssistant {
   lastInput: { originalBody: string; instruction: string } | null = null;
+  remoteImageCalls: RemoteImagesDecisionInput[] = [];
+  nextRemoteImageDecision: () => Promise<RemoteImagesAiResult> = async () => ({
+    allow: true,
+    confidence: 0.92,
+  });
 
   async generateReplyDraft(input: {
     original: MessageRecord;
@@ -123,6 +133,11 @@ class FakeAiAssistant implements AiMailAssistant {
       subject: `${input.subject}（已润色）`,
       textBody: `${input.textBody}\n[润色：${input.instruction}]`,
     };
+  }
+
+  async decideRemoteImages(input: RemoteImagesDecisionInput): Promise<RemoteImagesAiResult> {
+    this.remoteImageCalls.push(input);
+    return this.nextRemoteImageDecision();
   }
 }
 
@@ -847,5 +862,141 @@ describe("External App API (/api/v1) & Architecture Hardening", () => {
     });
     expect(sendRes?.status).toBe(201);
     expect(mailer.sent).toHaveLength(1);
+  });
+
+  it("remoteImages=auto 调用 AI 快速决策并执行安全硬规则、降级兜底与手动覆盖", async () => {
+    const { store, r2, deps, createSignedClient, dashReq } = makeHarness();
+    const app = await createSignedClient();
+    const fakeAi = deps.ai as FakeAiAssistant;
+
+    type BodyPayload = {
+      html: string | null;
+      hasRemoteImages: boolean;
+      remoteImagesShown: boolean;
+      remoteImagesDecision: RemoteImagesDecision | null;
+    };
+
+    // 1. 正常来信 + AI 放行 -> 返回 src="..." 且 source=ai
+    const normalMsg = makeMsg("88888888-1111-4111-8111-111111111111", {
+      rawKey: "2026/12/01/normal.eml",
+      category: "notification",
+      action: "forward",
+    });
+    await store.save(normalMsg);
+    await r2.put(
+      normalMsg.rawKey ?? "",
+      eml({
+        subject: "Monthly Statement",
+        html: '<p>Hello</p><img src="https://cdn.example.com/logo.png" alt="Logo" width="200" height="60">',
+      }),
+    );
+
+    const autoShow = (await (
+      await dashReq(`/dashboard/api/mailbox/messages/${normalMsg.id}/body?remoteImages=auto`)
+    )?.json()) as BodyPayload;
+    expect(autoShow.hasRemoteImages).toBe(true);
+    expect(autoShow.remoteImagesShown).toBe(true);
+    expect(autoShow.remoteImagesDecision).toEqual({
+      decision: "show",
+      source: "ai",
+      confidence: 0.92,
+    });
+    expect(autoShow.html).toContain('src="https://cdn.example.com/logo.png"');
+    expect(fakeAi.remoteImageCalls).toHaveLength(1);
+
+    // 2. 手动强制隐藏 (0) 与强制显示 (1) 不调用 AI
+    const manualBlock = (await (
+      await dashReq(`/dashboard/api/mailbox/messages/${normalMsg.id}/body?remoteImages=0`)
+    )?.json()) as BodyPayload;
+    expect(manualBlock.remoteImagesShown).toBe(false);
+    expect(manualBlock.remoteImagesDecision).toEqual({ decision: "block", source: "manual" });
+    expect(manualBlock.html).toContain('data-blocked-src="https://cdn.example.com/logo.png"');
+    expect(fakeAi.remoteImageCalls).toHaveLength(1);
+
+    const manualShow = (await (
+      await dashReq(`/dashboard/api/mailbox/messages/${normalMsg.id}/body?remoteImages=1`)
+    )?.json()) as BodyPayload;
+    expect(manualShow.remoteImagesShown).toBe(true);
+    expect(manualShow.remoteImagesDecision).toEqual({ decision: "show", source: "manual" });
+    expect(fakeAi.remoteImageCalls).toHaveLength(1);
+
+    // 3. 缺省不传 remoteImages 保持向后兼容默认拦截 (source=default)
+    const defaultRes = (await (
+      await app.call(`/api/v1/messages/${normalMsg.id}/body`)
+    )?.json()) as BodyPayload;
+    expect(defaultRes.remoteImagesShown).toBe(false);
+    expect(defaultRes.remoteImagesDecision).toEqual({ decision: "block", source: "default" });
+
+    // 4. AI 判断拦截 -> 返回 data-blocked-src 且 source=ai
+    fakeAi.nextRemoteImageDecision = async () => ({ allow: false, confidence: 0.87 });
+    const autoBlock = (await (
+      await dashReq(`/dashboard/api/mailbox/messages/${normalMsg.id}/body?remoteImages=auto`)
+    )?.json()) as BodyPayload;
+    expect(autoBlock.remoteImagesShown).toBe(false);
+    expect(autoBlock.remoteImagesDecision).toEqual({
+      decision: "block",
+      source: "ai",
+      confidence: 0.87,
+    });
+    expect(autoBlock.html).toContain('data-blocked-src="https://cdn.example.com/logo.png"');
+    expect(fakeAi.remoteImageCalls).toHaveLength(2);
+
+    // 5. AI 异常超时 -> 静默降级为拦截 (source=fallback)
+    fakeAi.nextRemoteImageDecision = async () => {
+      throw new Error("timeout");
+    };
+    const fallbackRes = (await (
+      await dashReq(`/dashboard/api/mailbox/messages/${normalMsg.id}/body?remoteImages=auto`)
+    )?.json()) as BodyPayload;
+    expect(fallbackRes.remoteImagesShown).toBe(false);
+    expect(fallbackRes.remoteImagesDecision).toEqual({ decision: "block", source: "fallback" });
+
+    // 6. 拦截/垃圾/钓鱼邮件直接规则拦截，不调用 AI
+    const callsBeforeRules = fakeAi.remoteImageCalls.length;
+    const spamMsg = makeMsg("88888888-2222-4222-8222-222222222222", {
+      rawKey: "2026/12/01/spam.eml",
+      category: "phishing",
+      action: "quarantine",
+    });
+    await store.save(spamMsg);
+    await r2.put(spamMsg.rawKey ?? "", eml({ html: '<img src="https://evil.example/track.gif">' }));
+    const spamRes = (await (
+      await dashReq(`/dashboard/api/mailbox/messages/${spamMsg.id}/body?remoteImages=auto`)
+    )?.json()) as BodyPayload;
+    expect(spamRes.remoteImagesShown).toBe(false);
+    expect(spamRes.remoteImagesDecision).toEqual({ decision: "block", source: "rule" });
+    expect(fakeAi.remoteImageCalls).toHaveLength(callsBeforeRules);
+
+    // 7. 已发送邮件直接规则放行，不调用 AI
+    const sentMsg = makeMsg("88888888-3333-4333-8333-333333333333", {
+      rawKey: "2026/12/01/sent.eml",
+      direction: "outbound",
+      action: "sent",
+    });
+    await store.save(sentMsg);
+    await r2.put(
+      sentMsg.rawKey ?? "",
+      eml({ html: '<img src="https://cdn.example.com/signature.png">' }),
+    );
+    const sentRes = (await (
+      await dashReq(`/dashboard/api/mailbox/messages/${sentMsg.id}/body?remoteImages=auto`)
+    )?.json()) as BodyPayload;
+    expect(sentRes.remoteImagesShown).toBe(true);
+    expect(sentRes.remoteImagesDecision).toEqual({ decision: "show", source: "rule" });
+    expect(fakeAi.remoteImageCalls).toHaveLength(callsBeforeRules);
+
+    // 8. 不含远程图片的邮件跳过 AI 调用
+    const plainHtmlMsg = makeMsg("88888888-4444-4444-8444-444444444444", {
+      rawKey: "2026/12/01/noimg.eml",
+    });
+    await store.save(plainHtmlMsg);
+    await r2.put(plainHtmlMsg.rawKey ?? "", eml({ html: "<p>Text only</p>" }));
+    const noImgRes = (await (
+      await dashReq(`/dashboard/api/mailbox/messages/${plainHtmlMsg.id}/body?remoteImages=auto`)
+    )?.json()) as BodyPayload;
+    expect(noImgRes.hasRemoteImages).toBe(false);
+    expect(noImgRes.remoteImagesShown).toBe(false);
+    expect(noImgRes.remoteImagesDecision).toBeNull();
+    expect(fakeAi.remoteImageCalls).toHaveLength(callsBeforeRules);
   });
 });

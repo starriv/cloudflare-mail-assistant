@@ -442,7 +442,12 @@ export const en: TranslationDict = {
       loading: "Parsing archived message…",
       empty: "No body content",
       remoteBlocked: "Remote tracking images were blocked to protect your privacy",
+      remoteBlockedByAi: "AI blocked remote images due to tracking or safety risk",
+      remoteBlockedByRule: "Remote images are blocked for quarantined, spam, or phishing mail",
+      remoteBlockedByManual: "Remote images are hidden",
+      remoteShownByAi: "AI verified this email and loaded remote images",
       showRemote: "Load images",
+      hideRemote: "Hide images",
       attachmentsTitle: "Attachments ({{count}})",
     },
     thread: {

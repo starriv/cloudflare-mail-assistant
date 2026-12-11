@@ -1,0 +1,17 @@
+【邮件安全与分类信号】
+鉴权：{{> mail-auth}}
+系统处理结果：{{action}}（来源：{{decisionSource}}）
+邮件分类：{{category}}；重要度：{{importance}}
+发件人：{{sender}}
+主题：{{subject}}
+摘要：{{summary}}
+
+【远程图片概览】
+图片总数：{{totalImages}}；疑似追踪像素（宽或高 <= 2px）：{{trackingPixelCount}}；内容图片数：{{contentImageCount}}
+代表性图片：
+{{#each images}}
+- 域名={{host}} 路径={{path}} 尺寸={{dimensions}} 描述={{alt}} 含查询参数={{hasQuery}} 出现次数={{count}}
+{{/each}}
+
+【正文节选】
+{{bodyExcerpt}}

@@ -183,6 +183,8 @@ export async function createV1ApiDeps(
             env.AI as unknown as AiRunner,
             base.llmModel,
             base.aiGateway,
+            25_000,
+            base.clairicModel,
           ),
         }
       : {}),

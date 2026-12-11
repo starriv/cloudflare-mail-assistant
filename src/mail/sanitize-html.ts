@@ -1,6 +1,15 @@
+export interface RemoteImageInfo {
+  url: string;
+  alt: string | null;
+  width: number | null;
+  height: number | null;
+  hidden: boolean;
+}
+
 export interface SanitizedMailHtml {
   html: string;
   hasRemoteImages: boolean;
+  remoteImages: RemoteImageInfo[];
 }
 
 /**
@@ -179,6 +188,7 @@ export function sanitizeMailHtml(
   const input = rawHtml.replace(/\0/g, "");
   const out: string[] = [];
   let hasRemoteImages = false;
+  const remoteImages: RemoteImageInfo[] = [];
   // 处于「连同内容丢弃」的元素内部时记录其标签名与嵌套深度
   let skip: { tag: string; depth: number } | null = null;
   let i = 0;
@@ -264,6 +274,7 @@ export function sanitizeMailHtml(
 
       const rendered = renderStartTag(tag, parsed.attrs, options.allowRemoteImages === true);
       if (rendered.remoteImage) hasRemoteImages = true;
+      if (rendered.remoteImageInfo) remoteImages.push(rendered.remoteImageInfo);
       if (rendered.html) out.push(rendered.html);
       continue;
     }
@@ -273,18 +284,66 @@ export function sanitizeMailHtml(
     i += 1;
   }
 
-  return { html: out.join(""), hasRemoteImages };
+  return { html: out.join(""), hasRemoteImages, remoteImages };
+}
+
+function parsePixelDim(raw: string): number | null {
+  const m = /^\s*(\d+)(?:px)?\s*$/i.exec(raw);
+  if (!m?.[1]) return null;
+  const n = Number.parseInt(m[1], 10);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+function parseImgStyleTraits(styleText: string): {
+  width: number | null;
+  height: number | null;
+  hidden: boolean;
+} {
+  let width: number | null = null;
+  let height: number | null = null;
+  let hidden = false;
+
+  for (const decl of styleText.split(";")) {
+    const colon = decl.indexOf(":");
+    if (colon === -1) continue;
+    const prop = decl.slice(0, colon).trim().toLowerCase();
+    const val = decl
+      .slice(colon + 1)
+      .replace(/\s*!important\s*$/i, "")
+      .trim()
+      .toLowerCase();
+    if (prop === "width") {
+      width = parsePixelDim(val);
+    } else if (prop === "height") {
+      height = parsePixelDim(val);
+    } else if (
+      (prop === "display" && val === "none") ||
+      (prop === "visibility" && val === "hidden") ||
+      (prop === "opacity" && /^0(?:\.0+)?$/.test(val))
+    ) {
+      hidden = true;
+    }
+  }
+
+  return { width, height, hidden };
 }
 
 function renderStartTag(
   tag: string,
   attrs: Attr[],
   allowRemoteImages: boolean,
-): { html: string | null; remoteImage: boolean } {
+): { html: string | null; remoteImage: boolean; remoteImageInfo: RemoteImageInfo | null } {
   const allowed = TAG_ATTRS[tag];
   const parts: string[] = [];
   const seen = new Set<string>();
   let remoteImage = false;
+  let remoteSrc: string | null = null;
+  let imgAlt: string | null = null;
+  let imgWidth: number | null = null;
+  let imgHeight: number | null = null;
+  let styleWidth: number | null = null;
+  let styleHeight: number | null = null;
+  let imgHidden = false;
 
   for (const attr of attrs) {
     // 与浏览器一致：重复属性只取第一个
@@ -295,8 +354,25 @@ function renderStartTag(
     // 需要校验的属性先解码实体，再以转义后的解码值输出：浏览器看到的值与校验的值一致
     const decoded = decodeEntities(attr.value);
 
+    if (tag === "img") {
+      if (attr.name === "alt") {
+        const trimmed = decoded.trim();
+        imgAlt = trimmed || null;
+      } else if (attr.name === "width") {
+        imgWidth = parsePixelDim(decoded);
+      } else if (attr.name === "height") {
+        imgHeight = parsePixelDim(decoded);
+      }
+    }
+
     if (attr.name === "style") {
       if (DANGEROUS_CSS.test(decoded)) continue;
+      if (tag === "img") {
+        const traits = parseImgStyleTraits(decoded);
+        styleWidth = traits.width;
+        styleHeight = traits.height;
+        imgHidden = traits.hidden;
+      }
       parts.push(`style="${escapeAttr(decoded)}"`);
       continue;
     }
@@ -312,6 +388,7 @@ function renderStartTag(
       if (!url) continue;
       if (/^https?:/i.test(url)) {
         remoteImage = true;
+        if (tag === "img") remoteSrc = url;
         parts.push(
           allowRemoteImages ? `src="${escapeAttr(url)}"` : `data-blocked-src="${escapeAttr(url)}"`,
         );
@@ -328,7 +405,20 @@ function renderStartTag(
   }
 
   if (tag === "a") parts.push('target="_blank"', 'rel="noopener noreferrer"');
-  return { html: `<${tag}${parts.map((p) => ` ${p}`).join("")}>`, remoteImage };
+  return {
+    html: `<${tag}${parts.map((p) => ` ${p}`).join("")}>`,
+    remoteImage,
+    remoteImageInfo:
+      tag === "img" && remoteSrc
+        ? {
+            url: remoteSrc,
+            alt: imgAlt,
+            width: imgWidth ?? styleWidth,
+            height: imgHeight ?? styleHeight,
+            hidden: imgHidden,
+          }
+        : null,
+  };
 }
 
 /** 返回规范化后可安全输出的 URL，不安全时返回 null */

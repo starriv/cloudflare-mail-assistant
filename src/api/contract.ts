@@ -69,6 +69,15 @@ export interface ApiTokenMeta {
   revokedAt: string | null;
 }
 
+export type RemoteImagesMode = "auto" | "show" | "block";
+export type RemoteImagesDecisionSource = "ai" | "rule" | "manual" | "fallback" | "default";
+
+export interface RemoteImagesDecision {
+  decision: "show" | "block";
+  source: RemoteImagesDecisionSource;
+  confidence?: number;
+}
+
 export interface CreatedApiToken extends ApiTokenMeta {
   token: string;
 }

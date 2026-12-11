@@ -433,7 +433,12 @@ export const zhCN = {
       loading: "正在解析归档正文…",
       empty: "暂无正文内容",
       remoteBlocked: "已自动拦截外部追踪图片以保护隐私",
+      remoteBlockedByAi: "AI 判断存在追踪或风险，已拦截外部图片",
+      remoteBlockedByRule: "该邮件已拦截或疑似垃圾/钓鱼，默认屏蔽外部图片",
+      remoteBlockedByManual: "已手动隐藏外部图片",
+      remoteShownByAi: "AI 已评估安全并自动显示外部图片",
       showRemote: "显示图片",
+      hideRemote: "隐藏图片",
       attachmentsTitle: "附件（{{count}}）",
     },
     thread: {

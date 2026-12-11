@@ -141,4 +141,167 @@ describe("WorkersAiMailAssistant & extractDraftResult", () => {
       }),
     ).rejects.toThrow("AI 模型未返回有效的邮件内容");
   });
+
+  it("decideRemoteImages uses fast Clairic model, strips query strings, neutralizes markers, and respects confidence threshold", async () => {
+    const calls: { model: string; inputs: Record<string, unknown> }[] = [];
+    const ai: AiRunner = {
+      async run(model, inputs) {
+        calls.push({ model, inputs });
+        return {
+          answers: {
+            show_remote_images: { value: "show", valid: true, confidence: 0.91 },
+          },
+        };
+      },
+    };
+    const assistant = new WorkersAiMailAssistant(
+      ai,
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      null,
+      25_000,
+      "@cf/cloudflare/clairic",
+    );
+
+    const record = makeRecord();
+    record.subject = "【系统安全】Invoice #123";
+    const approved = await assistant.decideRemoteImages({
+      record,
+      textExcerpt: "【邮件】Your invoice is ready.",
+      remoteImages: [
+        {
+          url: "https://cdn.example.com/assets/logo.png?secret=token123",
+          alt: "Company Logo",
+          width: 240,
+          height: 80,
+          hidden: false,
+        },
+        {
+          url: "https://track.example.com/open.gif?u=1",
+          alt: null,
+          width: 1,
+          height: 1,
+          hidden: false,
+        },
+      ],
+    });
+
+    expect(approved).toEqual({ allow: true, confidence: 0.91 });
+    expect(calls[0]?.model).toBe("@cf/cloudflare/clairic");
+    const state = String(calls[0]?.inputs.state ?? "");
+    expect(state).not.toContain("secret=token123");
+    expect(state).toContain("域名=cdn.example.com 路径=/assets/logo.png 尺寸=240x80");
+    expect(state).toContain("[系统安全]Invoice #123");
+    expect(state).toContain("[邮件]Your invoice is ready.");
+
+    // Duplicate spacer icons are deduplicated by host+path and hidden images count as tracking pixels
+    const spacerImages = Array.from({ length: 10 }, (_, i) => ({
+      url: `https://cdn.example.com/spacer.png?i=${i}`,
+      alt: null,
+      width: 20,
+      height: 20,
+      hidden: false,
+    }));
+    await assistant.decideRemoteImages({
+      record,
+      textExcerpt: "Newsletter",
+      remoteImages: [
+        ...spacerImages,
+        {
+          url: "https://cdn.example.com/hero.jpg",
+          alt: "Hero",
+          width: 600,
+          height: 300,
+          hidden: false,
+        },
+        {
+          url: "https://track.example.com/hidden.png",
+          alt: null,
+          width: null,
+          height: null,
+          hidden: true,
+        },
+      ],
+    });
+    const dedupedState = String(calls[1]?.inputs.state ?? "");
+    expect(dedupedState).toContain("疑似追踪像素（宽或高 <= 2px）：1；内容图片数：11");
+    expect(dedupedState).toContain(
+      "域名=cdn.example.com 路径=/spacer.png 尺寸=20x20 描述=无 含查询参数=是 出现次数=10",
+    );
+    expect(dedupedState).toContain(
+      "域名=cdn.example.com 路径=/hero.jpg 尺寸=600x300 描述=Hero 含查询参数=否 出现次数=1",
+    );
+
+    const lowConfidenceAi: AiRunner = {
+      async run() {
+        return {
+          result: {
+            answers: {
+              show_remote_images: { value: "show", valid: true, confidence: 0.42 },
+            },
+          },
+        };
+      },
+    };
+    const cautious = new WorkersAiMailAssistant(
+      lowConfidenceAi,
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      null,
+    );
+    const lowRes = await cautious.decideRemoteImages({
+      record,
+      textExcerpt: "Hi",
+      remoteImages: [
+        { url: "https://cdn.example.com/a.png", alt: null, width: 100, height: 100, hidden: false },
+      ],
+    });
+    expect(lowRes).toEqual({ allow: false, confidence: 0.42 });
+
+    const blockAi: AiRunner = {
+      async run() {
+        return {
+          answers: {
+            show_remote_images: { value: "block", valid: true, confidence: 0.88 },
+          },
+        };
+      },
+    };
+    const blocker = new WorkersAiMailAssistant(
+      blockAi,
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      null,
+    );
+    const blockRes = await blocker.decideRemoteImages({
+      record,
+      textExcerpt: "Click here",
+      remoteImages: [
+        { url: "https://evil.example/p.gif", alt: null, width: 1, height: 1, hidden: false },
+      ],
+    });
+    expect(blockRes).toEqual({ allow: false, confidence: 0.88 });
+
+    const invalidAi: AiRunner = {
+      async run() {
+        return { answers: { show_remote_images: { value: "maybe", valid: true } } };
+      },
+    };
+    await expect(
+      new WorkersAiMailAssistant(
+        invalidAi,
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        null,
+      ).decideRemoteImages({
+        record,
+        textExcerpt: "Hi",
+        remoteImages: [
+          {
+            url: "https://cdn.example.com/a.png",
+            alt: null,
+            width: 100,
+            height: 100,
+            hidden: false,
+          },
+        ],
+      }),
+    ).rejects.toThrow("Clairic 未给出有效的远程图片展示决策");
+  });
 });
