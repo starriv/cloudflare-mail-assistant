@@ -112,7 +112,7 @@ export class GlanceService {
 
     if (messages.length === 0) {
       const emptyReport: GlanceReport = {
-        overview: "当前滑动窗口内没有未读邮件，一切都很清爽。",
+        overview: `${formatChineseRange(windowHours)}没有未读邮件，收件箱很清爽。`,
         importantItems: [],
         normalItems: [],
         lowPriorityGroups: [],
@@ -142,7 +142,7 @@ export class GlanceService {
       const user = renderGlanceUser({
         now: nowIso,
         timezone: this.deps.timezone,
-        windowHours,
+        windowRange: formatChineseRange(windowHours),
         windowStart: windowStartIso,
         windowEnd: nowIso,
         messageCount: messages.length,
@@ -360,6 +360,10 @@ function toStateDto(
     updatedAt: record.updatedAt,
     lastSucceededAt: record.lastSucceededAt,
   };
+}
+
+function formatChineseRange(hours: number): string {
+  return hours >= 48 && hours % 24 === 0 ? `最近 ${hours / 24} 天` : `最近 ${hours} 小时`;
 }
 
 export function attachTodoSources(

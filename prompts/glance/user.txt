@@ -1,6 +1,6 @@
 分析参数：
 - 当前时间：{{now}}（时区：{{timezone}}）
-- 滑动窗口：最近 {{windowHours}} 小时（{{windowStart}} 至 {{windowEnd}}）
+- 统计时间范围：{{windowRange}}（{{windowStart}} 至 {{windowEnd}}）
 - 纳入分析的未读邮件数：{{messageCount}} 封（其中系统已标记重点 {{focusCount}} 封，普通收件 {{normalCount}} 封）
 
 <existing_todos>

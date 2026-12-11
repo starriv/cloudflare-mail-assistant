@@ -71,7 +71,7 @@ export interface GlanceMessagePromptVar extends TemplateRecord {
 export interface GlanceUserVars {
   now: string;
   timezone: string;
-  windowHours: number;
+  windowRange: string;
   windowStart: string;
   windowEnd: string;
   messageCount: number;

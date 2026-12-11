@@ -8,7 +8,6 @@ import {
 } from "@phosphor-icons/react";
 import type { GlanceReport, GlanceSourcePreview, GlanceUrgency } from "@server/api/contract";
 import { cn } from "cn";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBatchMessages } from "@/api";
 import { Button } from "@/components/ui/button";
@@ -27,6 +26,8 @@ const URGENCY_HUE: Record<GlanceUrgency, Hue> = {
 export interface GlanceReportListProps {
   report: GlanceReport;
   sources: Record<string, GlanceSourcePreview>;
+  lowExpanded: boolean;
+  onLowExpandedChange: (expanded: boolean) => void;
   onOpenMessage: (id: string) => void;
   onMessagesChanged?: () => void;
 }
@@ -34,13 +35,14 @@ export interface GlanceReportListProps {
 export function GlanceReportList({
   report,
   sources,
+  lowExpanded,
+  onLowExpandedChange,
   onOpenMessage,
   onMessagesChanged,
 }: GlanceReportListProps) {
   const { t } = useTranslation();
   const toast = useToast();
   const batch = useBatchMessages();
-  const [lowExpanded, setLowExpanded] = useState(false);
 
   const lowMessageIds = [...new Set(report.lowPriorityGroups.flatMap((g) => g.messageIds))].filter(
     (id) => Boolean(sources[id]),
@@ -71,36 +73,34 @@ export function GlanceReportList({
 
   const hasUnread = (ids: readonly string[]) =>
     ids.some((id) => sources[id] && !sources[id].isRead);
+  const lowHasUnread = hasUnread(lowMessageIds);
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 1. 重要 · 需要跟进 */}
-      <Tile id="glance-section-important" size="f" tone="white" className="flex flex-col gap-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <WarningCircle
-              size={18}
-              weight="fill"
-              className="text-(--glaze-coral-500)"
-              aria-hidden="true"
-            />
-            <h2 className="m-0 font-glaze-display text-[16px] font-extrabold text-glaze-ink">
-              {t("glance.sections.important")}
-            </h2>
+      {/* 1. 需要跟进 */}
+      {report.importantItems.length > 0 && (
+        <Tile id="glance-section-important" size="f" tone="white" className="flex flex-col gap-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <WarningCircle
+                size={18}
+                weight="fill"
+                className="text-(--glaze-coral-500)"
+                aria-hidden="true"
+              />
+              <h2 className="m-0 font-glaze-display text-[16px] font-extrabold text-glaze-ink">
+                {t("glance.sections.important")}
+              </h2>
+            </div>
+            <HueTag hue="coral" size="sm">
+              {report.importantItems.length}
+            </HueTag>
           </div>
-          <HueTag hue="coral" size="sm">
-            {report.importantItems.length}
-          </HueTag>
-        </div>
 
-        {report.importantItems.length === 0 ? (
-          <div className="rounded-inner bg-glaze-soft px-4 py-6 text-center text-[13px] text-glaze-muted">
-            {t("glance.emptyImportant")}
-          </div>
-        ) : (
           <div className="flex flex-col gap-3">
             {report.importantItems.map((item) => {
               const validIds = item.messageIds.filter((id) => Boolean(sources[id]));
+              const singleId = validIds.length === 1 ? validIds[0] : undefined;
               const unread = hasUnread(validIds);
               const chips = [
                 [t("messages.detail.otp"), item.keyInfo.verificationCode],
@@ -119,17 +119,26 @@ export function GlanceReportList({
                       : "border-glaze-line/70 bg-glaze-soft",
                   )}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <HueTag hue={URGENCY_HUE[item.urgency]} size="sm">
-                        {item.tag}
-                      </HueTag>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <HueTag hue={URGENCY_HUE[item.urgency]} size="sm">
+                      {item.tag}
+                    </HueTag>
+                    {singleId ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenMessage(singleId)}
+                        className="group inline-flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[14.5px] font-bold text-glaze-ink hover:text-glaze-active-fg"
+                      >
+                        <span className="min-w-0 break-words">{item.title}</span>
+                        <ArrowSquareOut
+                          size={13}
+                          weight="bold"
+                          aria-hidden="true"
+                          className="shrink-0 text-glaze-subtle opacity-70 transition-opacity group-hover:text-glaze-active-icon group-hover:opacity-100"
+                        />
+                      </button>
+                    ) : (
                       <h3 className="m-0 text-[14.5px] font-bold text-glaze-ink">{item.title}</h3>
-                    </div>
-                    {!unread && validIds.length > 0 && (
-                      <span className="text-[11.5px] font-semibold text-glaze-ok-fg">
-                        {t("glance.allReadBadge")}
-                      </span>
                     )}
                   </div>
 
@@ -187,60 +196,42 @@ export function GlanceReportList({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {validIds.length === 1 && validIds[0] && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            if (validIds[0]) onOpenMessage(validIds[0]);
-                          }}
-                        >
-                          <ArrowSquareOut size={13} weight="bold" aria-hidden="true" />
-                          {t("glance.viewMail")}
-                        </Button>
-                      )}
-                      {unread && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={batch.isPending}
-                          onClick={() => void batchOp(validIds, "mark_read")}
-                        >
-                          <CheckCircle size={13} weight="bold" aria-hidden="true" />
-                          {t("mailbox.markRead")}
-                        </Button>
-                      )}
-                    </div>
+                    {unread && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={batch.isPending}
+                        onClick={() => void batchOp(validIds, "mark_read")}
+                      >
+                        <CheckCircle size={13} weight="bold" aria-hidden="true" />
+                        {t("mailbox.markRead")}
+                      </Button>
+                    )}
                   </div>
                 </article>
               );
             })}
           </div>
-        )}
-      </Tile>
+        </Tile>
+      )}
 
-      {/* 2. 普通 · 知悉即可 */}
-      <Tile id="glance-section-normal" size="f" tone="white" className="flex flex-col gap-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="m-0 font-glaze-display text-[16px] font-extrabold text-glaze-ink">
-            {t("glance.sections.normal")}
-          </h2>
-          <HueTag hue="sky" size="sm">
-            {report.normalItems.length}
-          </HueTag>
-        </div>
-
-        {report.normalItems.length === 0 ? (
-          <div className="rounded-inner bg-glaze-soft px-4 py-5 text-center text-[13px] text-glaze-muted">
-            {t("glance.emptyNormal")}
+      {/* 2. 了解一下 */}
+      {report.normalItems.length > 0 && (
+        <Tile id="glance-section-normal" size="f" tone="white" className="flex flex-col gap-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="m-0 font-glaze-display text-[16px] font-extrabold text-glaze-ink">
+              {t("glance.sections.normal")}
+            </h2>
+            <HueTag hue="sky" size="sm">
+              {report.normalItems.length}
+            </HueTag>
           </div>
-        ) : (
+
           <ul className="m-0 flex list-none flex-col divide-y divide-glaze-divider rounded-inner bg-glaze-soft px-4 py-1">
             {report.normalItems.map((item) => {
               const validIds = item.messageIds.filter((id) => Boolean(sources[id]));
+              const singleId = validIds.length === 1 ? validIds[0] : undefined;
               const chips = [
                 [t("messages.detail.amount"), item.keyInfo.amount],
                 [t("messages.detail.tracking"), item.keyInfo.trackingNumber],
@@ -248,25 +239,26 @@ export function GlanceReportList({
 
               return (
                 <li key={item.id} className="flex flex-col gap-1.5 py-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <HueTag hue={categoryHue(item.category)} size="sm">
-                        {t(`domain.categories.${item.category}`)}
-                      </HueTag>
-                      <span className="text-[13.5px] font-bold text-glaze-ink">{item.title}</span>
-                    </div>
-                    {validIds.length === 1 && validIds[0] && (
-                      <Button
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <HueTag hue={categoryHue(item.category)} size="sm">
+                      {t(`domain.categories.${item.category}`)}
+                    </HueTag>
+                    {singleId ? (
+                      <button
                         type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          if (validIds[0]) onOpenMessage(validIds[0]);
-                        }}
+                        onClick={() => onOpenMessage(singleId)}
+                        className="group inline-flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[13.5px] font-bold text-glaze-ink hover:text-glaze-active-fg"
                       >
-                        <ArrowSquareOut size={13} weight="bold" aria-hidden="true" />
-                        {t("glance.viewMail")}
-                      </Button>
+                        <span className="min-w-0 break-words">{item.title}</span>
+                        <ArrowSquareOut
+                          size={12}
+                          weight="bold"
+                          aria-hidden="true"
+                          className="shrink-0 text-glaze-subtle opacity-65 transition-opacity group-hover:text-glaze-active-icon group-hover:opacity-100"
+                        />
+                      </button>
+                    ) : (
+                      <span className="text-[13.5px] font-bold text-glaze-ink">{item.title}</span>
                     )}
                   </div>
                   <p className="m-0 text-[13px] text-glaze-label">{item.summary}</p>
@@ -306,73 +298,80 @@ export function GlanceReportList({
               );
             })}
           </ul>
-        )}
-      </Tile>
+        </Tile>
+      )}
 
-      {/* 3. 不重要 · 噪音汇总 */}
-      <Tile id="glance-section-low" size="f" tone="white" className="flex flex-col gap-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setLowExpanded((prev) => !prev)}
-            aria-expanded={lowExpanded}
-            className="inline-flex cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
-          >
-            <CaretDown
-              size={15}
-              weight="bold"
-              aria-hidden="true"
-              className={cn("text-glaze-subtle transition-transform", !lowExpanded && "-rotate-90")}
-            />
-            <h2 className="m-0 font-glaze-display text-[16px] font-extrabold text-glaze-ink">
-              {t("glance.sections.low")}
-            </h2>
-            <HueTag hue="periwinkle" tone="neutral" size="sm">
-              {t("glance.mailCount", { count: lowTotalCount })}
-            </HueTag>
-          </button>
+      {/* 3. 可略过（默认收起成一行条，展开后显示各分组） */}
+      {report.lowPriorityGroups.length > 0 && (
+        <Tile
+          id="glance-section-low"
+          size="f"
+          tone="white"
+          padding="compact"
+          className="flex flex-col gap-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onLowExpandedChange(!lowExpanded)}
+              aria-expanded={lowExpanded}
+              className="inline-flex cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
+            >
+              <CaretDown
+                size={15}
+                weight="bold"
+                aria-hidden="true"
+                className={cn(
+                  "text-glaze-subtle transition-transform",
+                  !lowExpanded && "-rotate-90",
+                )}
+              />
+              <h2 className="m-0 font-glaze-display text-[15px] font-extrabold text-glaze-ink">
+                {t("glance.sections.low")}
+              </h2>
+              <HueTag hue="periwinkle" tone="neutral" size="sm">
+                {t("glance.mailCount", { count: lowTotalCount })}
+              </HueTag>
+            </button>
 
-          {lowMessageIds.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={batch.isPending}
-                onClick={() => void batchOp(lowMessageIds, "mark_read")}
-              >
-                <CheckCircle size={13} weight="bold" aria-hidden="true" />
-                {t("glance.markNoiseRead")}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={batch.isPending}
-                onClick={() => void batchOp(lowMessageIds, "archive")}
-              >
-                <Archive size={13} weight="bold" aria-hidden="true" />
-                {t("glance.archiveNoise")}
-              </Button>
-            </div>
-          )}
-        </div>
-
-        {report.lowPriorityGroups.length === 0 ? (
-          <div className="rounded-inner bg-glaze-soft px-4 py-5 text-center text-[13px] text-glaze-muted">
-            {t("glance.emptyLow")}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            {report.lowPriorityGroups.map((group) => {
-              const validIds = group.messageIds.filter((id) => Boolean(sources[id]));
-              return (
-                <div
-                  key={`${group.category}-${group.label}`}
-                  className="flex flex-col gap-2 rounded-inner bg-glaze-soft px-4 py-3"
+            {lowMessageIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {lowHasUnread && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={batch.isPending}
+                    onClick={() => void batchOp(lowMessageIds, "mark_read")}
+                  >
+                    <CheckCircle size={13} weight="bold" aria-hidden="true" />
+                    {t("glance.markNoiseRead")}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={batch.isPending}
+                  onClick={() => void batchOp(lowMessageIds, "archive")}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                  <Archive size={13} weight="bold" aria-hidden="true" />
+                  {t("glance.archiveNoise")}
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {lowExpanded && (
+            <div className="flex flex-col gap-2.5">
+              {report.lowPriorityGroups.map((group) => {
+                const validIds = group.messageIds.filter((id) => Boolean(sources[id]));
+                return (
+                  <div
+                    key={`${group.category}-${group.label}`}
+                    className="flex flex-col gap-2 rounded-inner bg-glaze-soft px-4 py-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
                       <HueTag hue={categoryHue(group.category)} size="sm">
                         {group.label}
                       </HueTag>
@@ -380,32 +379,34 @@ export function GlanceReportList({
                         {t("glance.mailCount", { count: group.count })}
                       </span>
                     </div>
+                    <p className="m-0 text-[13px] text-glaze-label">{group.summary}</p>
+                    {validIds.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {validIds.map((id) => {
+                          const src = sources[id];
+                          if (!src) return null;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => onOpenMessage(id)}
+                              className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full bg-glaze-card px-2.5 py-1 text-[12px] text-glaze-ink hover:bg-glaze-active-bg"
+                            >
+                              <span className="truncate">
+                                {src.subject || t("common.noSubject")}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  <p className="m-0 text-[13px] text-glaze-label">{group.summary}</p>
-                  {lowExpanded && validIds.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {validIds.map((id) => {
-                        const src = sources[id];
-                        if (!src) return null;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => onOpenMessage(id)}
-                            className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full bg-glaze-card px-2.5 py-1 text-[12px] text-glaze-ink hover:bg-glaze-active-bg"
-                          >
-                            <span className="truncate">{src.subject || t("common.noSubject")}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Tile>
+                );
+              })}
+            </div>
+          )}
+        </Tile>
+      )}
     </div>
   );
 }

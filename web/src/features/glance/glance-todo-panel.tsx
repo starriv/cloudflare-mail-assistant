@@ -7,12 +7,8 @@ import { useBatchMessages, usePatchGlanceTodo } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { HueTag } from "@/components/ui/hue-tag";
-import { Progress } from "@/components/ui/progress";
-import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
 import { Tile } from "@/components/ui/tile";
 import { useToast } from "@/components/ui/toast";
-
-type TodoFilter = "open" | "done" | "all";
 
 export interface GlanceTodoPanelProps {
   todos: GlanceTodoDto[];
@@ -24,23 +20,12 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
   const toast = useToast();
   const patchTodo = usePatchGlanceTodo();
   const batch = useBatchMessages();
-  const [filter, setFilter] = useState<TodoFilter>("open");
+  const [showClosed, setShowClosed] = useState(false);
 
-  const openCount = useMemo(() => todos.filter((item) => item.status === "open").length, [todos]);
-  const doneCount = useMemo(() => todos.filter((item) => item.status === "done").length, [todos]);
-  const activeTotal = openCount + doneCount;
-
-  const visibleTodos = useMemo(() => {
-    if (filter === "open") return todos.filter((item) => item.status === "open");
-    if (filter === "done") return todos.filter((item) => item.status !== "open");
-    return todos;
-  }, [filter, todos]);
-
-  const filterOptions: SegmentedOption<TodoFilter>[] = [
-    { value: "open", label: `${t("glance.todo.filterOpen")} ${openCount}` },
-    { value: "done", label: `${t("glance.todo.filterDone")} ${todos.length - openCount}` },
-    { value: "all", label: t("glance.todo.filterAll") },
-  ];
+  const openTodos = useMemo(() => todos.filter((item) => item.status === "open"), [todos]);
+  const closedTodos = useMemo(() => todos.filter((item) => item.status !== "open"), [todos]);
+  const viewingClosed = showClosed && closedTodos.length > 0;
+  const visibleTodos = viewingClosed ? closedTodos : openTodos;
 
   async function updateStatus(todo: GlanceTodoDto, nextStatus: GlanceTodoStatus) {
     try {
@@ -79,7 +64,7 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
   }
 
   return (
-    <Tile size="f" tone="white" className="flex flex-col gap-4 lg:sticky lg:top-4">
+    <Tile size="f" tone="white" className="flex flex-col gap-3.5 lg:sticky lg:top-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CheckSquare
@@ -91,29 +76,30 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
           <h2 className="m-0 font-glaze-display text-[16px] font-extrabold text-glaze-ink">
             {t("glance.todo.title")}
           </h2>
+          {openTodos.length > 0 && (
+            <HueTag hue="periwinkle" size="sm">
+              {openTodos.length}
+            </HueTag>
+          )}
         </div>
-        <span className="font-glaze-mono text-[12.5px] font-bold text-glaze-muted tabular-nums">
-          {doneCount} / {activeTotal}
-        </span>
-      </div>
 
-      {activeTotal > 0 && (
-        <Progress value={doneCount} max={activeTotal} hue="periwinkle" height="sm" />
-      )}
-
-      <div className="max-w-full overflow-x-auto pb-0.5">
-        <SegmentedControl
-          ariaLabel={t("glance.todo.filterAria")}
-          size="sm"
-          value={filter}
-          options={filterOptions}
-          onValueChange={setFilter}
-        />
+        {closedTodos.length > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowClosed(!viewingClosed)}
+          >
+            {viewingClosed
+              ? t("glance.todo.showOpen")
+              : t("glance.todo.showClosed", { count: closedTodos.length })}
+          </Button>
+        )}
       </div>
 
       {visibleTodos.length === 0 ? (
         <div className="rounded-inner bg-glaze-soft px-4 py-8 text-center text-[13px] text-glaze-muted">
-          {filter === "open" ? t("glance.todo.emptyOpen") : t("glance.todo.emptyList")}
+          {viewingClosed ? t("glance.todo.emptyList") : t("glance.todo.emptyOpen")}
         </div>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
@@ -121,6 +107,12 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
             const isOpen = todo.status === "open";
             const isDone = todo.status === "done";
             const validSources = todo.sources;
+            const singleSource = validSources.length === 1 ? validSources[0] : undefined;
+            const hasMetaRow =
+              todo.priority === "high" ||
+              Boolean(todo.dueAt) ||
+              todo.status === "dismissed" ||
+              Boolean(singleSource);
 
             return (
               <li
@@ -158,6 +150,31 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                       </p>
                     )}
                   </div>
+                  {isOpen ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("glance.todo.dismiss")}
+                      disabled={patchTodo.isPending}
+                      onClick={() => void updateStatus(todo, "dismissed")}
+                      className="h-7 w-7 shrink-0 text-glaze-subtle hover:text-glaze-ink"
+                    >
+                      <X size={13} weight="bold" aria-hidden="true" />
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("glance.todo.reopen")}
+                      disabled={patchTodo.isPending}
+                      onClick={() => void updateStatus(todo, "open")}
+                      className="h-7 w-7 shrink-0 text-glaze-subtle hover:text-glaze-ink"
+                    >
+                      <ArrowCounterClockwise size={13} weight="bold" aria-hidden="true" />
+                    </Button>
+                  )}
                 </div>
 
                 {validSources.length > 1 && (
@@ -175,64 +192,40 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pl-7">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <HueTag hue={todo.priority === "high" ? "coral" : "peach"} size="sm">
-                      {t(`glance.todo.priority.${todo.priority}`)}
-                    </HueTag>
-                    {todo.dueAt && (
-                      <HueTag hue="lilac" tone="neutral" size="sm">
-                        {todo.dueAt}
-                      </HueTag>
-                    )}
-                    {todo.status === "dismissed" && (
-                      <HueTag hue="periwinkle" tone="neutral" size="sm">
-                        {t("glance.todo.dismissedBadge")}
-                      </HueTag>
-                    )}
-                  </div>
+                {hasMetaRow && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pl-7">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {todo.priority === "high" && (
+                        <HueTag hue="coral" size="sm">
+                          {t("glance.todo.priority.high")}
+                        </HueTag>
+                      )}
+                      {todo.dueAt && (
+                        <HueTag hue="lilac" tone="neutral" size="sm">
+                          {todo.dueAt}
+                        </HueTag>
+                      )}
+                      {todo.status === "dismissed" && (
+                        <HueTag hue="periwinkle" tone="neutral" size="sm">
+                          {t("glance.todo.dismissedBadge")}
+                        </HueTag>
+                      )}
+                    </div>
 
-                  <div className="flex items-center gap-1">
-                    {validSources.length === 1 && validSources[0] && (
-                      <Button
+                    {singleSource && (
+                      <button
                         type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          if (validSources[0]) onOpenMessage(validSources[0].id);
-                        }}
+                        onClick={() => onOpenMessage(singleSource.id)}
+                        className="inline-flex max-w-full cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[12px] font-medium text-glaze-muted hover:text-glaze-active-fg"
                       >
-                        <ArrowSquareOut size={13} weight="bold" aria-hidden="true" />
-                        {t("glance.viewMail")}
-                      </Button>
-                    )}
-                    {isOpen ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={t("glance.todo.dismiss")}
-                        disabled={patchTodo.isPending}
-                        onClick={() => void updateStatus(todo, "dismissed")}
-                        className="text-glaze-subtle hover:text-glaze-ink"
-                      >
-                        <X size={13} weight="bold" aria-hidden="true" />
-                        {t("glance.todo.dismiss")}
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={patchTodo.isPending}
-                        onClick={() => void updateStatus(todo, "open")}
-                      >
-                        <ArrowCounterClockwise size={13} weight="bold" aria-hidden="true" />
-                        {t("glance.todo.reopen")}
-                      </Button>
+                        <ArrowSquareOut size={12} weight="bold" aria-hidden="true" />
+                        <span className="max-w-[160px] truncate">
+                          {singleSource.subject || t("glance.viewMail")}
+                        </span>
+                      </button>
                     )}
                   </div>
-                </div>
+                )}
               </li>
             );
           })}

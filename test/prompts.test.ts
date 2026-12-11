@@ -105,7 +105,7 @@ describe("prompts 模板引擎与邮件提示词渲染", () => {
     const user = renderGlanceUser({
       now: "2026-12-12T00:00:00Z",
       timezone: "Asia/Shanghai",
-      windowHours: 24,
+      windowRange: "最近 24 小时",
       windowStart: "2026-12-11T00:00:00Z",
       windowEnd: "2026-12-12T00:00:00Z",
       messageCount: 1,
@@ -136,7 +136,7 @@ describe("prompts 模板引擎与邮件提示词渲染", () => {
         },
       ],
     });
-    expect(user).toContain("滑动窗口：最近 24 小时");
+    expect(user).toContain("统计时间范围：最近 24 小时");
     expect(user).toContain("fingerprint=pay-cf-bill");
     expect(user).toContain("[1] id=m1 | threadId=t1");
     expect(() => renderGlanceUser({} as never)).toThrow(PromptTemplateError);

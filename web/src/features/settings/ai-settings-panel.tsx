@@ -218,23 +218,17 @@ export function AiSettingsPanel({
             <Separator />
 
             <section className="flex flex-col gap-4" aria-labelledby="h-ai-glance-settings">
-              <div className="flex flex-col gap-0.5">
-                <h3
-                  id="h-ai-glance-settings"
-                  className="m-0 font-glaze-display text-[15px] font-extrabold text-glaze-ink"
-                >
-                  {t("settings.glanceTitle")}
-                </h3>
-                <p className="m-0 text-[12.5px] text-glaze-muted">
-                  {t("settings.glanceSectionDesc")}
-                </p>
-              </div>
+              <h3
+                id="h-ai-glance-settings"
+                className="m-0 font-glaze-display text-[15px] font-extrabold text-glaze-ink"
+              >
+                {t("settings.glanceTitle")}
+              </h3>
 
               <Checkbox
                 checked={settings.glanceEnabled}
                 onCheckedChange={(checked) => onSettingsChange("glanceEnabled", Boolean(checked))}
                 label={t("settings.glanceEnabled")}
-                description={t("settings.glanceEnabledDesc")}
               />
 
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
