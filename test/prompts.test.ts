@@ -116,29 +116,27 @@ describe("prompts 模板引擎与邮件提示词渲染", () => {
           fingerprint: "pay-cf-bill",
           status: "open",
           title: "更换扣款银行卡",
-          sourceIds: "m1",
+          refs: "#1",
         },
       ],
       messages: [
         {
           index: 1,
-          id: "m1",
-          threadId: "t1",
+          threadRef: "T1",
           action: "forward",
           category: "action_required",
           importance: "high",
           receivedAt: "2026-12-11T12:00:00Z",
           sender: "Cloudflare <billing@cloudflare.com>",
           subject: "Payment failed",
-          summary: "12 月账单扣款失败",
+          content: "12 月账单扣款失败",
           keyInfoText: "金额=$48.20",
-          excerpt: "Please update your card.",
         },
       ],
     });
     expect(user).toContain("统计时间范围：最近 24 小时");
-    expect(user).toContain("fingerprint=pay-cf-bill");
-    expect(user).toContain("[1] id=m1 | threadId=t1");
+    expect(user).toContain("fp=pay-cf-bill");
+    expect(user).toContain("[#1] thread=T1");
     expect(() => renderGlanceUser({} as never)).toThrow(PromptTemplateError);
   });
 });

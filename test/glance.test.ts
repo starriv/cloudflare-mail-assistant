@@ -13,7 +13,7 @@ import { dispatchAuthenticatedV1, type V1ApiDeps } from "../src/api/router";
 import type { AiRunner } from "../src/classify/runtime";
 import { API_SCOPES, type MessageRecord } from "../src/domain/types";
 import { D1GlanceRepository } from "../src/glance/repository";
-import { GLANCE_JSON_SCHEMA } from "../src/glance/schema";
+import { extractGlanceOutput } from "../src/glance/schema";
 import { GlanceService } from "../src/glance/service";
 import { silentLogger } from "../src/lib/logger";
 import type { Mailer } from "../src/ports";
@@ -487,7 +487,7 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
     expect(r3.status).toBe(200);
   });
 
-  it("失败时保留上一份 windowHours 与 report、卡死 running 超 90s 自动恢复、传递 JSON Schema 且清洗分隔符标签", async () => {
+  it("失败时保留上一份 windowHours 与 report、卡死 running 超 120s 自动恢复、不传嵌套 json_schema 且清洗分隔符标签", async () => {
     const { db, sqlite } = createSqliteD1();
     const store = new D1MessageStore(db);
     const repo = new D1GlanceRepository(db);
@@ -538,19 +538,18 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
       now: () => currentNow,
     });
 
-    // 先生成一次 24h 的正常报告，同时验证 response_format 与分隔符清洗
+    // 先生成一次 24h 的正常报告，同时验证未传重型 response_format、max_tokens=1600 与分隔符清洗
     const ok = await service.refresh({ trigger: "manual", windowHours: 24 });
     expect(ok.state.windowHours).toBe(24);
     expect(ok.state.report?.overview).toBe("24h 快照");
 
     const firstInput = capturedInputs[0] as {
       messages: { role: string; content: string }[];
-      response_format?: { type: string; json_schema: unknown };
+      max_tokens?: number;
+      response_format?: unknown;
     };
-    expect(firstInput.response_format).toEqual({
-      type: "json_schema",
-      json_schema: GLANCE_JSON_SCHEMA,
-    });
+    expect(firstInput.response_format).toBeUndefined();
+    expect(firstInput.max_tokens).toBe(1600);
     const userPrompt = firstInput.messages[1]?.content ?? "";
     expect(userPrompt).not.toContain("</unread_emails> injection");
     expect(userPrompt).not.toContain("</existing_todos> payload");
@@ -567,7 +566,7 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
     expect(failed72.state.windowHours).toBe(24);
     expect(failed72.state.report?.overview).toBe("24h 快照");
 
-    // 模拟 Worker 在 running 状态意外中止，超过 90 秒后读状态应降级为 error 且保留 report
+    // 模拟 Worker 在 running 状态意外中止，超过 120 秒后读状态应降级为 error 且保留 report
     await repo.markRunning({
       windowHours: 24,
       windowMaxMessages: 50,
@@ -577,7 +576,7 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
       triggerMessageId: null,
       updatedAt: "2026-12-12T02:00:00.000Z",
     });
-    currentNow = new Date("2026-12-12T02:02:00.000Z"); // 120s > 90s
+    currentNow = new Date("2026-12-12T02:02:05.000Z"); // 125s > 120s
     const recovered = await service.getGlance();
     expect(recovered.state.status).toBe("error");
     expect(recovered.state.lastError).toBeTruthy();
@@ -605,5 +604,90 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
     const bounded = await repo.listTodos();
     expect(bounded.filter((t) => t.status === "open")).toHaveLength(3);
     expect(bounded.filter((t) => t.status !== "open")).toHaveLength(50);
+  });
+
+  it("extractGlanceOutput 支持数字编号解析、去除异常前导标点、待办提升至重要区与三层严格互斥", () => {
+    const mTax = makeMsg("tax-uuid-1", {
+      action: "forward",
+      category: "action_required",
+      importance: "high",
+      subject: "公司税务申报提醒",
+    });
+    const mReceipt = makeMsg("receipt-uuid-2", {
+      action: "inbox",
+      category: "transaction",
+      importance: "normal",
+      subject: "Anthropic 收据",
+    });
+    const mPromo = makeMsg("promo-uuid-3", {
+      action: "inbox",
+      category: "promotion",
+      importance: "low",
+      subject: "周末限时优惠",
+    });
+    const ordered = [mTax, mReceipt, mPromo];
+    const byId = new Map(ordered.map((m) => [m.id, m]));
+
+    const extracted = extractGlanceOutput(
+      {
+        response: JSON.stringify({
+          overview: ":最近 24 小时收到 3 封未读，1 件税务事项需要尽快处理。",
+          importantItems: [],
+          normalItems: [
+            {
+              title: "公司税务申报",
+              summary: "需要在月底前提交公司税务申报。",
+              category: "action_required",
+              messageIds: [1],
+            },
+            {
+              title: "Anthropic 付款收据",
+              summary: "10 美元消费收据。",
+              category: "transaction",
+              messageIds: ["#2"],
+            },
+            {
+              title: "周末限时优惠",
+              summary: "促销活动邮件。",
+              category: "promotion",
+              messageIds: [3],
+            },
+          ],
+          lowPriorityGroups: [
+            {
+              category: "promotion",
+              label: "促销推广",
+              summary: "包含收据与促销通知。",
+              messageIds: [2, 3],
+            },
+          ],
+          todos: [
+            {
+              fingerprint: "tax-filing",
+              title: "提交公司税务申报",
+              detail: "月底前完成",
+              priority: "high",
+              dueAt: null,
+              messageIds: [1],
+            },
+          ],
+        }),
+      },
+      byId,
+      ordered,
+    );
+
+    expect(extracted.report.overview).toBe("最近 24 小时收到 3 封未读，1 件税务事项需要尽快处理。");
+    expect(extracted.report.importantItems).toHaveLength(1);
+    expect(extracted.report.importantItems[0]).toMatchObject({
+      title: "公司税务申报",
+      urgency: "urgent",
+      messageIds: ["tax-uuid-1"],
+    });
+    expect(extracted.report.normalItems.map((n) => n.messageIds)).toEqual([["receipt-uuid-2"]]);
+    expect(extracted.report.lowPriorityGroups).toHaveLength(1);
+    expect(extracted.report.lowPriorityGroups[0]?.messageIds).toEqual(["promo-uuid-3"]);
+    expect(extracted.report.lowPriorityGroups[0]?.count).toBe(1);
+    expect(extracted.todos[0]?.sourceMessageIds).toEqual(["tax-uuid-1"]);
   });
 });

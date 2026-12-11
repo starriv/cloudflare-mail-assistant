@@ -10,7 +10,7 @@ import {
   renderGlanceUser,
 } from "../prompts";
 import type { GlanceRepository } from "./repository";
-import { extractGlanceOutput, GLANCE_JSON_SCHEMA } from "./schema";
+import { extractGlanceOutput } from "./schema";
 import type {
   GlanceConfigDto,
   GlanceReport,
@@ -42,13 +42,13 @@ export interface RefreshGlanceOptions {
   windowHours?: number;
 }
 
-const STALE_RUNNING_MS = 90_000;
+const STALE_RUNNING_MS = 120_000;
 
 export class GlanceService {
   private readonly timeoutMs: number;
 
   constructor(private readonly deps: GlanceServiceDeps) {
-    this.timeoutMs = deps.timeoutMs ?? 28_000;
+    this.timeoutMs = deps.timeoutMs ?? 50_000;
   }
 
   async getGlance(): Promise<GlanceResponse> {
@@ -138,6 +138,11 @@ export class GlanceService {
     }
 
     try {
+      const indexById = new Map<string, number>();
+      for (let i = 0; i < messages.length; i++) {
+        const m = messages[i];
+        if (m) indexById.set(m.id, i + 1);
+      }
       const system = renderGlanceSystem();
       const user = renderGlanceUser({
         now: nowIso,
@@ -148,7 +153,7 @@ export class GlanceService {
         messageCount: messages.length,
         focusCount,
         normalCount,
-        existingTodos: toExistingTodoPromptVars(existingTodos),
+        existingTodos: toExistingTodoPromptVars(existingTodos, indexById),
         messages: toMessagePromptVars(messages),
       });
 
@@ -165,15 +170,14 @@ export class GlanceService {
             { role: "system", content: system },
             { role: "user", content: user },
           ],
-          response_format: { type: "json_schema", json_schema: GLANCE_JSON_SCHEMA },
-          max_tokens: 2048,
-          temperature: 0.2,
+          max_tokens: 1600,
+          temperature: 0.1,
         },
         opts.triggerMessageId ?? `glance-${generation}`,
       );
 
       const messagesById = new Map(messages.map((m) => [m.id, m]));
-      const extracted = extractGlanceOutput(raw, messagesById);
+      const extracted = extractGlanceOutput(raw, messagesById, messages);
       const finishedAt = this.deps.now();
 
       const { applied } = await this.deps.repo.saveReady({
@@ -241,31 +245,44 @@ export async function computeSourceSignature(
 
 function toExistingTodoPromptVars(
   todos: readonly GlanceTodoRecord[],
+  indexById: ReadonlyMap<string, number>,
 ): GlanceExistingTodoPromptVar[] {
-  return todos.slice(0, 30).map((t) => ({
-    fingerprint: t.fingerprint,
-    status: t.status,
-    title: sanitizeText(t.title, 80),
-    sourceIds: t.sourceMessageIds.join(",") || "无",
-  }));
+  return todos.slice(0, 30).map((t) => {
+    const refs = t.sourceMessageIds
+      .map((id) => indexById.get(id))
+      .filter((n): n is number => n !== undefined)
+      .map((n) => `#${n}`);
+    return {
+      fingerprint: t.fingerprint,
+      status: t.status,
+      title: sanitizeText(t.title, 80),
+      refs: refs.join(",") || "无",
+    };
+  });
 }
 
 function toMessagePromptVars(messages: readonly MessageRecord[]): GlanceMessagePromptVar[] {
+  const threadRefs = new Map<string, string>();
   return messages.map((m, idx) => {
     const sender = m.fromName ? `${m.fromName} <${m.fromAddress}>` : m.fromAddress;
+    const rawThread = m.threadId || m.id;
+    let threadRef = threadRefs.get(rawThread);
+    if (!threadRef) {
+      threadRef = `T${threadRefs.size + 1}`;
+      threadRefs.set(rawThread, threadRef);
+    }
+    const contentSource = m.summary || m.snippet || "无";
     return {
       index: idx + 1,
-      id: m.id,
-      threadId: m.threadId || m.id,
+      threadRef,
       action: m.action,
       category: m.category ?? "notification",
       importance: m.importance ?? "normal",
       receivedAt: m.receivedAt,
       sender: sanitizeText(sender, 100),
       subject: sanitizeText(m.subject || "(无主题)", 140),
-      summary: sanitizeText(m.summary || "无", 200),
+      content: sanitizeText(contentSource, 200),
       keyInfoText: sanitizeText(formatKeyInfoText(m.keyInfo), 160),
-      excerpt: sanitizeText(m.snippet || "无", 160),
     };
   });
 }

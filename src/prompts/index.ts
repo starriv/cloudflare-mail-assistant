@@ -50,22 +50,20 @@ export interface GlanceExistingTodoPromptVar extends TemplateRecord {
   fingerprint: string;
   status: string;
   title: string;
-  sourceIds: string;
+  refs: string;
 }
 
 export interface GlanceMessagePromptVar extends TemplateRecord {
   index: number;
-  id: string;
-  threadId: string;
+  threadRef: string;
   action: string;
   category: string;
   importance: string;
   receivedAt: string;
   sender: string;
   subject: string;
-  summary: string;
+  content: string;
   keyInfoText: string;
-  excerpt: string;
 }
 
 export interface GlanceUserVars {

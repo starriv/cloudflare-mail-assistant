@@ -9,22 +9,24 @@ import type {
   GlanceTodoDraft,
 } from "./types";
 
+const RefSchema = z.union([z.string(), z.number()]);
+
 const RawImportantSchema = z.object({
   title: z.string().transform((s) => truncate(singleLine(s), 60)),
   summary: z.string().transform((s) => truncate(singleLine(s), 220)),
   urgency: z.enum(["urgent", "action", "info"]).catch("action"),
   tag: z
     .string()
-    .catch("待跟进")
-    .transform((s) => truncate(singleLine(s), 20) || "待跟进"),
-  messageIds: z.array(z.string()).catch([]),
+    .catch("需跟进")
+    .transform((s) => truncate(singleLine(s), 20) || "需跟进"),
+  messageIds: z.array(RefSchema).catch([]),
 });
 
 const RawNormalSchema = z.object({
   title: z.string().transform((s) => truncate(singleLine(s), 60)),
   summary: z.string().transform((s) => truncate(singleLine(s), 180)),
   category: z.enum(CATEGORIES).catch("notification"),
-  messageIds: z.array(z.string()).catch([]),
+  messageIds: z.array(RefSchema).catch([]),
 });
 
 const RawLowGroupSchema = z.object({
@@ -34,7 +36,7 @@ const RawLowGroupSchema = z.object({
     .catch("")
     .transform((s) => truncate(singleLine(s), 30)),
   summary: z.string().transform((s) => truncate(singleLine(s), 180)),
-  messageIds: z.array(z.string()).catch([]),
+  messageIds: z.array(RefSchema).catch([]),
 });
 
 const RawTodoSchema = z.object({
@@ -57,82 +59,19 @@ const RawTodoSchema = z.object({
       const cleaned = truncate(singleLine(v), 40);
       return cleaned && cleaned !== "null" && cleaned !== "无" ? cleaned : null;
     }),
-  messageIds: z.array(z.string()).catch([]),
+  messageIds: z.array(RefSchema).catch([]),
 });
 
 export const GlanceAiOutputSchema = z.object({
   overview: z
     .string()
-    .transform((s) => truncate(singleLine(s), 320))
+    .transform((s) => truncate(singleLine(s).replace(/^[:：,\-—\s]+/, ""), 320))
     .pipe(z.string().min(1)),
   importantItems: z.array(RawImportantSchema).catch([]),
   normalItems: z.array(RawNormalSchema).catch([]),
   lowPriorityGroups: z.array(RawLowGroupSchema).catch([]),
   todos: z.array(RawTodoSchema).catch([]),
 });
-
-export const GLANCE_JSON_SCHEMA = {
-  type: "object",
-  properties: {
-    overview: { type: "string" },
-    importantItems: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          title: { type: "string" },
-          summary: { type: "string" },
-          urgency: { type: "string", enum: ["urgent", "action", "info"] },
-          tag: { type: "string" },
-          messageIds: { type: "array", items: { type: "string" } },
-        },
-        required: ["title", "summary", "urgency", "tag", "messageIds"],
-      },
-    },
-    normalItems: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          title: { type: "string" },
-          summary: { type: "string" },
-          category: { type: "string", enum: [...CATEGORIES] },
-          messageIds: { type: "array", items: { type: "string" } },
-        },
-        required: ["title", "summary", "category", "messageIds"],
-      },
-    },
-    lowPriorityGroups: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          category: { type: "string", enum: [...CATEGORIES] },
-          label: { type: "string" },
-          summary: { type: "string" },
-          messageIds: { type: "array", items: { type: "string" } },
-        },
-        required: ["category", "label", "summary", "messageIds"],
-      },
-    },
-    todos: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          fingerprint: { type: "string" },
-          title: { type: "string" },
-          detail: { type: "string" },
-          priority: { type: "string", enum: ["high", "medium"] },
-          dueAt: { type: ["string", "null"] },
-          messageIds: { type: "array", items: { type: "string" } },
-        },
-        required: ["fingerprint", "title", "detail", "priority", "dueAt", "messageIds"],
-      },
-    },
-  },
-  required: ["overview", "importantItems", "normalItems", "lowPriorityGroups", "todos"],
-} as const;
 
 export interface ExtractedGlanceOutput {
   report: GlanceReport;
@@ -146,81 +85,77 @@ const DEFAULT_GROUP_LABELS: Partial<Record<Category, string>> = {
   transaction: "交易账单",
 };
 
+interface ResolvedImportant {
+  title: string;
+  summary: string;
+  urgency: "urgent" | "action" | "info";
+  tag: string;
+  messageIds: string[];
+}
+
+interface ResolvedNormal {
+  title: string;
+  summary: string;
+  category: Category;
+  messageIds: string[];
+}
+
+interface ResolvedLow {
+  category: Category;
+  label: string;
+  summary: string;
+  messageIds: string[];
+}
+
 export function extractGlanceOutput(
   raw: unknown,
   messagesById: ReadonlyMap<string, MessageRecord>,
+  orderedMessages?: readonly MessageRecord[],
 ): ExtractedGlanceOutput {
   const parsed = parseRawGlanceJson(raw);
   const validated = GlanceAiOutputSchema.parse(parsed);
 
-  const filterIds = (ids: readonly string[]) => {
+  const resolveIds = (refs: readonly (string | number)[]): string[] => {
     const seen = new Set<string>();
     const out: string[] = [];
-    for (const id of ids) {
-      if (messagesById.has(id) && !seen.has(id)) {
-        seen.add(id);
-        out.push(id);
+    for (const rawRef of refs) {
+      let resolved: string | undefined;
+      if (typeof rawRef === "number") {
+        if (Number.isInteger(rawRef) && rawRef >= 1 && orderedMessages?.[rawRef - 1]) {
+          resolved = orderedMessages[rawRef - 1]?.id;
+        }
+      } else {
+        const trimmed = rawRef.trim();
+        if (messagesById.has(trimmed)) {
+          resolved = trimmed;
+        } else {
+          const match = /^#?m?(\d+)$/i.exec(trimmed);
+          if (match) {
+            const idx = Number(match[1]);
+            if (Number.isInteger(idx) && idx >= 1 && orderedMessages?.[idx - 1]) {
+              resolved = orderedMessages[idx - 1]?.id;
+            }
+          }
+        }
+      }
+      if (resolved && !seen.has(resolved)) {
+        seen.add(resolved);
+        out.push(resolved);
       }
     }
     return out;
   };
 
-  const importantItems: GlanceImportantItem[] = [];
-  for (let i = 0; i < validated.importantItems.length; i++) {
-    const item = validated.importantItems[i];
-    if (!item?.title || !item.summary) continue;
-    const messageIds = filterIds(item.messageIds);
-    if (messageIds.length === 0) continue;
-    importantItems.push({
-      id: `imp-${i + 1}`,
-      title: item.title,
-      summary: item.summary,
-      urgency: item.urgency,
-      tag: item.tag,
-      messageIds,
-      threadIds: collectThreads(messageIds, messagesById),
-      senderSummary: summarizeSenders(messageIds, messagesById),
-      keyInfo: mergeKeyInfo(messageIds, messagesById),
-    });
-  }
-
-  const normalItems: GlanceNormalItem[] = [];
-  for (let i = 0; i < validated.normalItems.length; i++) {
-    const item = validated.normalItems[i];
-    if (!item?.title || !item.summary) continue;
-    const messageIds = filterIds(item.messageIds);
-    if (messageIds.length === 0) continue;
-    normalItems.push({
-      id: `norm-${i + 1}`,
-      title: item.title,
-      summary: item.summary,
-      category: item.category,
-      messageIds,
-      senderSummary: summarizeSenders(messageIds, messagesById),
-      keyInfo: mergeKeyInfo(messageIds, messagesById),
-    });
-  }
-
-  const lowPriorityGroups: GlanceLowPriorityGroup[] = [];
-  for (const g of validated.lowPriorityGroups) {
-    if (!g.summary) continue;
-    const messageIds = filterIds(g.messageIds);
-    if (messageIds.length === 0) continue;
-    lowPriorityGroups.push({
-      category: g.category,
-      label: g.label || DEFAULT_GROUP_LABELS[g.category] || g.category,
-      count: messageIds.length,
-      summary: g.summary,
-      messageIds,
-    });
-  }
-
+  // 先解析待办，供后续校验「重要待跟进」与「了解一下」是否一致
   const seenFingerprints = new Set<string>();
   const todos: GlanceTodoDraft[] = [];
+  const todoMsgIds = new Set<string>();
+  const highTodoMsgIds = new Set<string>();
+
   for (let i = 0; i < validated.todos.length; i++) {
     const t = validated.todos[i];
     if (!t?.title) continue;
-    const sourceMessageIds = filterIds(t.messageIds);
+    const sourceMessageIds = resolveIds(t.messageIds);
     if (sourceMessageIds.length === 0) continue;
     const sourceThreadIds = collectThreads(sourceMessageIds, messagesById);
     const baseFp =
@@ -231,6 +166,10 @@ export function extractGlanceOutput(
       fp = `${baseFp}-${i + 1}`;
     }
     seenFingerprints.add(fp);
+    for (const id of sourceMessageIds) {
+      todoMsgIds.add(id);
+      if (t.priority === "high") highTodoMsgIds.add(id);
+    }
     todos.push({
       fingerprint: fp,
       title: t.title,
@@ -241,6 +180,147 @@ export function extractGlanceOutput(
       sourceThreadIds,
     });
   }
+
+  const rawImportant: ResolvedImportant[] = [];
+  for (const item of validated.importantItems) {
+    if (!item.title || !item.summary) continue;
+    const messageIds = resolveIds(item.messageIds);
+    if (messageIds.length === 0) continue;
+    rawImportant.push({
+      title: item.title,
+      summary: item.summary,
+      urgency: item.urgency,
+      tag: item.tag,
+      messageIds,
+    });
+  }
+
+  const rawNormal: ResolvedNormal[] = [];
+  for (const item of validated.normalItems) {
+    if (!item.title || !item.summary) continue;
+    const messageIds = resolveIds(item.messageIds);
+    if (messageIds.length === 0) continue;
+    rawNormal.push({
+      title: item.title,
+      summary: item.summary,
+      category: item.category,
+      messageIds,
+    });
+  }
+
+  const rawLow: ResolvedLow[] = [];
+  for (const g of validated.lowPriorityGroups) {
+    if (!g.summary) continue;
+    const messageIds = resolveIds(g.messageIds);
+    if (messageIds.length === 0) continue;
+    rawLow.push({
+      category: g.category,
+      label: g.label || DEFAULT_GROUP_LABELS[g.category] || g.category,
+      summary: g.summary,
+      messageIds,
+    });
+  }
+
+  // 一致性纠偏：关联了 high 待办，或关联待办且为系统重点/需处理邮件的条目，自动归入 importantItems
+  const promotedImportant: ResolvedImportant[] = [];
+  const unpromotedNormal: ResolvedNormal[] = [];
+  for (const item of rawNormal) {
+    const hasHigh = item.messageIds.some((id) => highTodoMsgIds.has(id));
+    const hasFocusOrActionTodo = item.messageIds.some((id) => {
+      if (!todoMsgIds.has(id)) return false;
+      const msg = messagesById.get(id);
+      return msg?.action === "forward" || msg?.category === "action_required";
+    });
+    if (hasHigh || hasFocusOrActionTodo) {
+      promotedImportant.push({
+        title: item.title,
+        summary: item.summary,
+        urgency: hasHigh ? "urgent" : "action",
+        tag: hasHigh ? "需尽快处理" : "需跟进",
+        messageIds: item.messageIds,
+      });
+    } else {
+      unpromotedNormal.push(item);
+    }
+  }
+
+  const combinedImportant = [...rawImportant, ...promotedImportant];
+  const claimedImportantIds = new Set<string>(combinedImportant.flatMap((x) => x.messageIds));
+
+  // 三层互斥：去掉已归入 importantItems 的邮件，再解决 normalItems 与 lowPriorityGroups 的重叠
+  const dedupedNormalStage = unpromotedNormal
+    .map((item) => ({
+      ...item,
+      messageIds: item.messageIds.filter((id) => !claimedImportantIds.has(id)),
+    }))
+    .filter((item) => item.messageIds.length > 0);
+
+  const dedupedLowStage = rawLow
+    .map((g) => ({
+      ...g,
+      messageIds: g.messageIds.filter((id) => !claimedImportantIds.has(id)),
+    }))
+    .filter((g) => g.messageIds.length > 0);
+
+  const normalIdSet = new Set(dedupedNormalStage.flatMap((item) => item.messageIds));
+  const moveToLowIds = new Set<string>();
+  const keepInNormalIds = new Set<string>();
+
+  for (const g of dedupedLowStage) {
+    for (const id of g.messageIds) {
+      if (!normalIdSet.has(id)) continue;
+      const msg = messagesById.get(id);
+      if (
+        msg?.action === "inbox" &&
+        (msg.category === "promotion" || msg.category === "newsletter")
+      ) {
+        moveToLowIds.add(id);
+      } else {
+        keepInNormalIds.add(id);
+      }
+    }
+  }
+
+  const importantItems: GlanceImportantItem[] = combinedImportant.map((item, i) => ({
+    id: `imp-${i + 1}`,
+    title: item.title,
+    summary: item.summary,
+    urgency: item.urgency,
+    tag: item.tag,
+    messageIds: item.messageIds,
+    threadIds: collectThreads(item.messageIds, messagesById),
+    senderSummary: summarizeSenders(item.messageIds, messagesById),
+    keyInfo: mergeKeyInfo(item.messageIds, messagesById),
+  }));
+
+  const normalItems: GlanceNormalItem[] = dedupedNormalStage
+    .map((item) => ({
+      ...item,
+      messageIds: item.messageIds.filter((id) => !moveToLowIds.has(id)),
+    }))
+    .filter((item) => item.messageIds.length > 0)
+    .map((item, i) => ({
+      id: `norm-${i + 1}`,
+      title: item.title,
+      summary: item.summary,
+      category: item.category,
+      messageIds: item.messageIds,
+      senderSummary: summarizeSenders(item.messageIds, messagesById),
+      keyInfo: mergeKeyInfo(item.messageIds, messagesById),
+    }));
+
+  const lowPriorityGroups: GlanceLowPriorityGroup[] = dedupedLowStage
+    .map((g) => {
+      const messageIds = g.messageIds.filter((id) => !keepInNormalIds.has(id));
+      return {
+        category: g.category,
+        label: g.label,
+        count: messageIds.length,
+        summary: g.summary,
+        messageIds,
+      };
+    })
+    .filter((g) => g.messageIds.length > 0);
 
   return {
     report: {
