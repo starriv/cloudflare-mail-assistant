@@ -20,23 +20,23 @@ export default {
       const deps = await createEmailDeps(env, logger);
       const outcome = await handleEmail(inbound, deps);
       const settings = deps.policy.settings;
-      if (outcome.decision.action !== "quarantine" && settings?.glanceEnabled !== false) {
-        const svc = createGlanceServiceFromConfig(
-          env,
-          deps.config,
-          settings ?? { glanceEnabled: true, glanceWindowHours: 24, glanceMaxMessages: 50 },
-          logger,
-        );
+      if (!outcome.saved || outcome.decision.action === "quarantine" || !settings?.glanceEnabled)
+        return;
+      // 收信已完成，速览的构造、调度或执行失败都不能让邮件重复投递。
+      const refresh = async () => {
+        // 给同一批邮件留出入库时间，让它们共享一次汇总。
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        const svc = createGlanceServiceFromConfig(env, deps.config, settings, logger);
+        await svc.refreshOnEmail(outcome.id);
+      };
+      try {
         ctx.waitUntil(
-          svc
-            .refresh({
-              trigger: "email",
-              triggerMessageId: outcome.id,
-            })
-            .catch((err) => {
-              logger.warn("glance_background_failed", errorFields(err));
-            }),
+          refresh().catch((err) => {
+            logger.warn("glance_background_failed", errorFields(err));
+          }),
         );
+      } catch (err) {
+        logger.warn("glance_schedule_failed", errorFields(err));
       }
     } catch (err) {
       logger.error("email_failed", errorFields(err));

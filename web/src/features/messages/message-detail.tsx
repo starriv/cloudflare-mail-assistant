@@ -50,6 +50,7 @@ import {
 } from "@/lib/labels";
 import { PRESS_CLASS } from "@/lib/motion";
 import { safeSetMailHtml } from "@/lib/safe-html";
+import { useCopy } from "@/lib/use-copy";
 import type { ComposeSeed } from "./compose-dialog";
 import { senderOf } from "./message-table";
 
@@ -436,8 +437,6 @@ function DetailBody({
   onOpenCompose: (seed: ComposeSeed) => void;
 }) {
   const { t } = useTranslation();
-  const toast = useToast();
-
   const facts: [string, string | null | undefined][] = [
     [t("messages.detail.otp"), m.keyInfo.verificationCode],
     [t("messages.detail.amount"), m.keyInfo.amount],
@@ -447,10 +446,9 @@ function DetailBody({
   const shown = facts.filter((f): f is [string, string] => Boolean(f[1]));
   const showAiInsights = m.direction === "inbound" || Boolean(m.summary) || shown.length > 0;
 
+  const copy = useCopy();
   function copyFact(label: string, value: string) {
-    void navigator.clipboard?.writeText(value).then(() => {
-      toast({ title: t("mailbox.copiedValue", { label, value }), status: "normal" });
-    });
+    void copy(value, t("mailbox.copiedValue", { label }));
   }
 
   return (

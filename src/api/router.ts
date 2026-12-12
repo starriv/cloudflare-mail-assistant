@@ -2,7 +2,7 @@ import { ClassificationError } from "../classify/runtime";
 import { handlePolicyApi, type PolicyApiDeps } from "../dashboard/policy-api";
 import type { ApiScope, DraftAttachment, MessageRecord } from "../domain/types";
 import type { GlanceRepository } from "../glance/repository";
-import { attachTodoSources, type GlanceService } from "../glance/service";
+import { attachTodoSources, GlanceModelError, type GlanceService } from "../glance/service";
 import { domainOf } from "../lib/address";
 import type { Logger } from "../lib/logger";
 import { parseMailBody } from "../mail/parse";
@@ -13,7 +13,7 @@ import type { Mailer, MessageStore, RawArchive } from "../ports";
 import type { AiMailAssistant, DraftGenerationResult } from "./ai-assistant";
 import { type AttachmentsRepository, toPublicAttachment } from "./attachments-repo";
 import { type ApiPrincipal, authenticateV1, hasScope, type TokenStore } from "./auth";
-import type { RemoteImagesDecision } from "./contract";
+import type { PatchGlanceTodoResponse, RemoteImagesDecision } from "./contract";
 import type { DevicesRepository } from "./devices-repo";
 import type { DraftsRepository } from "./drafts-repo";
 import { toV1DetailDto, toV1SummaryDto } from "./dto";
@@ -568,6 +568,7 @@ async function dispatch(
   }
 
   if (route === "/glance/refresh" && method === "POST") {
+    requireScope(principal, "mail:read");
     requireScope(principal, "mail:write");
     if (!deps.glance) throw new ApiError(503, "SERVICE_UNAVAILABLE", "AI 速览服务未启用");
     const body = bodyBytes.byteLength
@@ -581,32 +582,34 @@ async function dispatch(
       });
       return apiJson(data);
     } catch (err) {
-      if (err instanceof ApiError) throw err;
-      throw new ApiError(502, "AI_ERROR", err instanceof Error ? err.message : "AI 速览汇总失败");
+      if (!(err instanceof GlanceModelError)) throw err;
+      throw new ApiError(502, "AI_ERROR", "整理失败，请稍后重试。");
     }
   }
 
   const glanceTodoMatch = /^\/glance\/todos\/([^/]+)$/.exec(route);
   if (glanceTodoMatch?.[1] && method === "PATCH") {
+    requireScope(principal, "mail:read");
     requireScope(principal, "mail:write");
     if (!deps.glanceRepo) throw new ApiError(503, "SERVICE_UNAVAILABLE", "AI 速览存储未启用");
     const todoId = glanceTodoMatch[1];
     if (!ID_RE.test(todoId)) throw new ApiError(400, "BAD_REQUEST", "无效的待办 ID");
     const body = parseOrThrow(PatchGlanceTodoSchema, readJson(request, bodyBytes));
-    const now = deps.now();
-    const updated = await deps.glanceRepo.patchTodo(todoId, body.status, now);
+    const updated = await deps.glanceRepo.patchTodo(
+      todoId,
+      body.status,
+      deps.now(),
+      body.markMessagesRead,
+    );
     if (!updated) throw new ApiError(404, "NOT_FOUND", "待办不存在");
-
-    let markedReadCount = 0;
-    if (body.markMessagesRead && updated.sourceMessageIds.length) {
-      const res = await deps.mailbox.batch(updated.sourceMessageIds, "mark_read", now);
-      markedReadCount = res.affected;
-    }
-    const sources = await deps.glanceRepo.getSourcePreviews(updated.sourceMessageIds);
-    return apiJson({
-      todo: attachTodoSources(updated, sources),
-      markedReadCount,
+    const sources = await deps.glanceRepo.getSourcePreviews(updated.todo.sourceMessageIds);
+    return apiJson<PatchGlanceTodoResponse>({
+      todo: attachTodoSources(updated.todo, sources),
+      markedReadCount: updated.markedReadCount,
     });
+  }
+  if (route === "/glance" || route === "/glance/refresh" || glanceTodoMatch) {
+    throw new ApiError(405, "METHOD_NOT_ALLOWED", "该接口不支持此请求方法");
   }
 
   // --- Drafts ---

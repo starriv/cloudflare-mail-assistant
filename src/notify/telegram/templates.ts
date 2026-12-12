@@ -52,6 +52,8 @@ export function summaryTemplate(
 ): Template<SummaryNotice, TelegramMessage> {
   return {
     render(n) {
+      // 在转义和截断前处理重复出现的验证码，避免泄露在主题、摘要和通知预览里。
+      const hideCode = (value: string) => (n.code ? value.replaceAll(n.code, "••••••") : value);
       const senderShort = n.sender
         ? esc(clip(n.sender.name || n.sender.address, 60))
         : "(未知发件人)";
@@ -68,10 +70,10 @@ export function summaryTemplate(
           // Telegram 不支持 <tg-spoiler> 与 <code> 嵌套，嵌套时遮罩会失效
           lines.push(
             `验证码 <tg-spoiler>${esc(n.code)}</tg-spoiler>`,
-            `<b>${esc(clip(n.subject, 120))}</b>`,
+            `<b>${esc(clip(hideCode(n.subject), 120))}</b>`,
           );
         } else {
-          lines.push(`<b>${esc(clip(n.subject, 120))}</b>`);
+          lines.push(`<b>${esc(clip(hideCode(n.subject), 120))}</b>`);
         }
         lines.push(senderShort);
         if (n.spoofWarning) {
@@ -81,11 +83,13 @@ export function summaryTemplate(
           );
         }
         if (n.summary)
-          lines.push("", `<blockquote>${esc(clip(n.summary, summaryMax))}</blockquote>`);
+          lines.push("", `<blockquote>${esc(clip(hideCode(n.summary), summaryMax))}</blockquote>`);
         if (n.facts.length) {
           lines.push(
             "",
-            ...n.facts.map((f) => `<b>${esc(f.label)}</b> ${factValue(f.label, f.value)}`),
+            ...n.facts.map(
+              (f) => `<b>${esc(f.label)}</b> ${factValue(f.label, clip(hideCode(f.value), 72))}`,
+            ),
           );
         }
         if (withDetails) {
@@ -93,7 +97,7 @@ export function summaryTemplate(
             ...(points && n.keyPoints.length
               ? [
                   "<b>要点</b>",
-                  ...n.keyPoints.slice(0, points).map((p) => `• ${esc(clip(p, 200))}`),
+                  ...n.keyPoints.slice(0, points).map((p) => `• ${esc(clip(hideCode(p), 200))}`),
                   "",
                 ]
               : []),
@@ -113,7 +117,8 @@ export function summaryTemplate(
       if (text.length > MAX_TEXT) text = build(200, 0, false);
 
       const buttons: InlineButton[] = [];
-      if (n.code) buttons.push({ text: "复制验证码", copy_text: { text: n.code } });
+      if (n.code && n.code.length <= 256)
+        buttons.push({ text: "复制验证码", copy_text: { text: n.code } });
       const url = n.id
         ? dashboardLink(opts.dashboardUrl, { id: n.id }, "messages")
         : dashboardLink(opts.dashboardUrl);

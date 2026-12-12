@@ -21,7 +21,7 @@ export class TieredClassifier implements Classifier {
 
     let first: Classification;
     try {
-      first = await this.extractor.classify(input);
+      first = enforceFollowUp(await this.extractor.classify(input));
       steps.push(okStep(this.extractor.name, first));
     } catch (err) {
       steps.push(failStep(this.extractor.name, err));
@@ -55,7 +55,7 @@ export class TieredClassifier implements Classifier {
     steps: ClassifierStep[],
   ): Promise<Classification> {
     try {
-      const c = await this.reviewer.classify(input);
+      const c = enforceFollowUp(await this.reviewer.classify(input));
       steps.push(okStep(this.reviewer.name, c));
       return c;
     } catch (err) {
@@ -63,6 +63,10 @@ export class TieredClassifier implements Classifier {
       throw err;
     }
   }
+}
+
+function enforceFollowUp(c: Classification): Classification {
+  return c.category === "verification" ? { ...c, needsFollowUp: false } : c;
 }
 
 function okStep(classifier: string, c: Classification): ClassifierStep {

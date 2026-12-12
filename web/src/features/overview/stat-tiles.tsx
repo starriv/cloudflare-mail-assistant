@@ -1,11 +1,11 @@
+import type { InboundMailboxView } from "@server/api/contract";
 import type { StatsResponse } from "@server/dashboard/contract";
-import type { Action } from "@server/domain/types";
 import { useTranslation } from "react-i18next";
 import { KpiStripCard, type KpiStripMetric } from "@/components/cards/kpi-strip-card";
 import { Tile } from "@/components/ui/tile";
 import { resolveLocale } from "@/i18n";
 import { formatNumber, formatPercent } from "@/lib/format";
-import { navigate, PAGE_PATH, serializeViewState } from "@/lib/url-state";
+import { navigate, PAGE_PATH, serializeMailboxState } from "@/lib/url-state";
 
 export function StatTiles({ stats }: { stats: StatsResponse | undefined }) {
   const { t, i18n } = useTranslation();
@@ -34,14 +34,14 @@ export function StatTiles({ stats }: { stats: StatsResponse | undefined }) {
     );
   }
 
-  const openMessages = (action: Action | "") =>
+  const openMessages = (view: InboundMailboxView) =>
     navigate(
-      `${PAGE_PATH.messages}${serializeViewState({
-        range: stats.range,
+      `${PAGE_PATH.messages}${serializeMailboxState({
+        view,
         q: "",
-        action,
         category: "",
-        escalated: false,
+        hasKeyInfo: "",
+        unreadOnly: false,
         id: "",
       })}`,
     );
@@ -58,7 +58,7 @@ export function StatTiles({ stats }: { stats: StatsResponse | undefined }) {
       sub: stats.fallback
         ? t("overview.kpi.fallbackNote", { count: formatNumber(stats.fallback, locale) })
         : "",
-      onClick: () => openMessages(""),
+      onClick: () => openMessages("all"),
     },
     {
       label: t("overview.kpi.forward"),
@@ -66,7 +66,7 @@ export function StatTiles({ stats }: { stats: StatsResponse | undefined }) {
       delta: share(stats.byAction.forward),
       status: "info",
       sub: "",
-      onClick: () => openMessages("forward"),
+      onClick: () => openMessages("focus"),
     },
     {
       label: t("overview.kpi.inbox"),

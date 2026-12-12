@@ -34,10 +34,10 @@
 **Cloudflare Mail** 将你的域名直接升级为一套**完整的私人 AI 原生邮箱平台**——收信端由双层 AI 自动提炼与三通道分流，写信端内置 AI 辅助回复与多语气润色，并配备清爽的独立收发工作台：
 
 - **即时直达**：验证码、待办账单、个人重要来信 → AI 秒提炼关键信息并发出精炼摘要卡片（附 `.eml` 原文），标题直接展示验证码，可同步推送到 **Telegram**。
-- **每日早报**：订阅周刊、促销广告、常规通知 → 白天免打扰，每天早上汇总成一封分类早报，每封一句话摘要。
-- **静默隔离**：黑名单、伪造发件人、垃圾钓鱼 → 拦截不进收件箱，仅在早报末尾备案，原文留存 R2 到期自动清理。
+- **AI 速览**会把最近的未读邮件分成「需要跟进」「了解一下」「可略过」，并列出待办。收到新邮件时自动更新，也可以手动刷新。验证码可以即时转发，但不会生成待办。
+- **自动分拣**会把需要本人处理的邮件放入重点，常规通知和订阅留在普通收件。可疑邮件可在隔离区查看。
 - **原生收发与 AI 写信**：独立的「收件箱 / 发件箱 / 草稿箱」工作台，支持域名原生发信与回复、会话串联、防追踪净化正文阅读，以及 **AI 一键起草回复与多语气改写润色**。
-- **永不丢信**：AI 只分流不删信；任何环节出错都会自动退回**原样转发**。
+- **转发保障**在解析或分类失败时转发原件。速览在收信完成后独立运行。
 
 ### 界面预览
 
@@ -75,8 +75,8 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant)
 
-1. 点击上方按钮，Cloudflare 会自动将仓库克隆到你的 GitHub，并在你账号下**自动创建并绑定 D1 数据库（自动完成建表迁移）、R2 存储桶、Workers AI、发信绑定与每日早报定时任务**；在引导页中将 `DESTINATION_ADDRESS`（目标收件邮箱）与 `SENDER_ADDRESS`（域名发件地址）改为你自己的地址即可一键发布。
-2. 部署完成后，在 Cloudflare 控制台 **电子邮件 → 电子邮件路由 → 路由规则** 中将收件地址动作设为「发送到 Worker（`mail-assistant`）」。
+1. 点击上方按钮，Cloudflare 会自动将仓库克隆到你的 GitHub，并在你账号下**自动创建并绑定 D1 数据库（自动完成建表迁移）、R2 存储桶、Workers AI、发信绑定与每日过期清理任务**；在引导页中将 `DESTINATION_ADDRESS`（目标收件邮箱）与 `SENDER_ADDRESS`（域名发件地址）改为你自己的地址即可一键发布。
+2. 部署完成后，在 Cloudflare 控制台 **电子邮件 → 电子邮件路由 → 路由规则** 中将收件地址动作设为「发送到 Worker（`cloudflare-mail`）」。
 
 #### 方式二：让 AI 助手帮你部署（Deploy with AI）
 
@@ -119,10 +119,10 @@ With **Cloudflare Email Routing** and **Email Service**, you can create unlimite
 **Cloudflare Mail** upgrades your domain into a **complete personal AI-native email platform**—automatically distilling and triaging inbound mail, assisting outbound replies and drafts with AI, and giving you a clean dedicated Inbox & Outbox workspace:
 
 - **Instant Delivery**: OTPs, bills, action items, and personal emails → AI extracts key details and delivers a clean summary card immediately (with `.eml` attached) plus optional **Telegram** push.
-- **Morning Digest**: Newsletters, promotions, and routine alerts → held quietly and batched into one categorized morning digest with one-line summaries.
-- **Safe Quarantine**: Blocked senders, spoofed mail, and spam/phishing → kept out of your inbox, noted at the end of the digest, with raw `.eml` auto-expiring in R2.
+- **AI Glance** groups recent unread mail by what needs follow-up, what to know and what to skip. It updates when new mail arrives or on demand. One-time codes can be forwarded immediately and never create tasks.
+- **Automatic triage** moves actionable messages to Focus, leaves routine mail in the inbox and isolates suspicious mail for review.
 - **Native Send & AI Writing**: Dedicated **Inbox / Outbox / Drafts** workspace with native domain sending, threaded conversations, tracker-free sanitized HTML reading, and **one-click AI smart replies & tone polish**.
-- **Zero Mail Lost**: AI never deletes mail—any unexpected error automatically falls back to **forwarding the original email**.
+- **Fallback delivery** forwards the original message if parsing or classification fails. AI Glance runs independently after delivery.
 
 ### Product Preview
 
@@ -160,8 +160,8 @@ Prerequisite: Your domain is on Cloudflare with **Email Routing** enabled and yo
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/starriv/cloudflare-mail-assistant)
 
-1. Click the button above—Cloudflare clones this repository to your GitHub and **automatically provisions & binds your D1 database (running SQL migrations automatically), R2 bucket, Workers AI, outbound email binding, and daily cron trigger**. Simply fill in your `DESTINATION_ADDRESS` and `SENDER_ADDRESS` on the setup screen and deploy.
-2. Once deployed, go to Cloudflare **Email → Email Routing → Routing rules** and point your address or catch-all rule to the `mail-assistant` Worker.
+1. Click the button above—Cloudflare clones this repository to your GitHub and **automatically provisions & binds your D1 database (running SQL migrations automatically), R2 bucket, Workers AI, outbound email binding, and daily cleanup job**. Simply fill in your `DESTINATION_ADDRESS` and `SENDER_ADDRESS` on the setup screen and deploy.
+2. Once deployed, go to Cloudflare **Email → Email Routing → Routing rules** and point your address or catch-all rule to the `cloudflare-mail` Worker.
 
 #### Option 2: Deploy with AI
 

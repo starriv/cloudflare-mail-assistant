@@ -76,7 +76,8 @@ export function toClassification(
   if (tracking) keyInfo.trackingNumber = tracking;
 
   const rawFollowUp = answerValue(answers[FIELD.needsFollowUp]);
-  const needsFollowUp = rawFollowUp === true || rawFollowUp === "true";
+  const needsFollowUp =
+    category === "verification" ? false : rawFollowUp === true || rawFollowUp === "true";
 
   return {
     category,

@@ -67,13 +67,14 @@ export class D1AttachmentsRepository implements AttachmentsRepository {
     const unique = [...new Set(ids)];
     if (!unique.length) return [];
     const placeholders = unique.map(() => "?").join(",");
+    // 同一上传文件可供多份草稿使用。检查引用、获取键和删除记录在同一事务中完成。
+    const removable = `id IN (${placeholders}) AND NOT EXISTS (
+      SELECT 1 FROM drafts d, json_each(d.attachments_json) j
+      WHERE json_extract(j.value, '$.id') = uploaded_attachments.id
+    )`;
     const [found] = await this.db.batch([
-      this.db
-        .prepare(`SELECT r2_key FROM uploaded_attachments WHERE id IN (${placeholders})`)
-        .bind(...unique),
-      this.db
-        .prepare(`DELETE FROM uploaded_attachments WHERE id IN (${placeholders})`)
-        .bind(...unique),
+      this.db.prepare(`SELECT r2_key FROM uploaded_attachments WHERE ${removable}`).bind(...unique),
+      this.db.prepare(`DELETE FROM uploaded_attachments WHERE ${removable}`).bind(...unique),
     ]);
     return ((found?.results ?? []) as { r2_key: string }[]).map((r) => r.r2_key);
   }

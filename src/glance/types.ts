@@ -1,4 +1,4 @@
-import type { Action, Category, KeyInfo, StoredAction } from "../domain/types";
+import type { Category, KeyInfo, StoredAction } from "../domain/types";
 
 export type GlanceStatus = "idle" | "running" | "ready" | "error";
 export type GlanceUrgency = "urgent" | "action" | "info";
@@ -162,5 +162,3 @@ export interface PatchGlanceTodoResponse {
   todo: GlanceTodoDto;
   markedReadCount: number;
 }
-
-export const GLANCE_WINDOW_ACTIONS: readonly Action[] = ["forward", "inbox"];

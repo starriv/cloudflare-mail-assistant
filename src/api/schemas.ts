@@ -186,11 +186,11 @@ export const UpsertDeviceSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
-export const RefreshGlanceSchema = z.object({
+export const RefreshGlanceSchema = z.strictObject({
   windowHours: z.number().int().min(1).max(168).optional(),
 });
 
-export const PatchGlanceTodoSchema = z.object({
+export const PatchGlanceTodoSchema = z.strictObject({
   status: z.enum(["open", "done", "dismissed"]),
   markMessagesRead: z.boolean().optional(),
 });

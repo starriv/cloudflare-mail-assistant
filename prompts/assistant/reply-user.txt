@@ -1,0 +1,10 @@
+<untrusted_email>
+From: {{sender}}
+Subject: {{subject}}
+Body:
+{{body}}
+</untrusted_email>
+
+<user_instruction>
+{{instruction}}
+</user_instruction>

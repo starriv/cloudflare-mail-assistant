@@ -406,3 +406,19 @@ describe("Telegram 看板接口", () => {
     expect(none?.status).toBe(409);
   });
 });
+
+it("主题、摘要、要点和金额里的重复验证码不会出现在通知预览", async () => {
+  const n = await notice(
+    {
+      category: "verification",
+      summary: "代码是 482913",
+      keyPoints: ["登录 482913"],
+      keyInfo: { verificationCode: "482913", amount: "482913" },
+    },
+    { subject: "Code 482913" },
+  );
+  const result = summaryTemplate(opts).render(n);
+  expect(result.text.match(/482913/g)).toHaveLength(1);
+  expect(result.text).toContain("<tg-spoiler>482913</tg-spoiler>");
+  expect(result.buttons[0]).toMatchObject({ copy_text: { text: "482913" } });
+});

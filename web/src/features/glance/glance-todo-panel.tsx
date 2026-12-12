@@ -29,9 +29,10 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
 
   async function updateStatus(todo: GlanceTodoDto, nextStatus: GlanceTodoStatus) {
     try {
-      await patchTodo.mutateAsync({ id: todo.id, status: nextStatus });
+      if (patchTodo.isPending) return;
+      const { todo: updated } = await patchTodo.mutateAsync({ id: todo.id, status: nextStatus });
       if (nextStatus === "done") {
-        const unreadIds = todo.sources.filter((s) => !s.isRead).map((s) => s.id);
+        const unreadIds = updated.sources.filter((s) => !s.isRead).map((s) => s.id);
         if (unreadIds.length > 0) {
           toast({
             title: t("glance.todo.completedToast"),
@@ -41,7 +42,7 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
             onAction: () => {
               void batch.mutateAsync({ ids: unreadIds, op: "mark_read" }).catch((err) => {
                 toast({
-                  title: t("glance.actionFailed", {
+                  title: t("common.actionFailed", {
                     message: err instanceof Error ? err.message : String(err),
                   }),
                   status: "error",
@@ -64,8 +65,8 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
   }
 
   return (
-    <Tile size="f" tone="white" className="flex flex-col gap-3.5 lg:sticky lg:top-4">
-      <div className="flex items-center justify-between gap-2">
+    <Tile size="f" tone="white" className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CheckSquare
             size={18}
@@ -99,7 +100,7 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
 
       {visibleTodos.length === 0 ? (
         <div className="rounded-inner bg-glaze-soft px-4 py-8 text-center text-[13px] text-glaze-muted">
-          {viewingClosed ? t("glance.todo.emptyList") : t("glance.todo.emptyOpen")}
+          {t("glance.todo.emptyOpen")}
         </div>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
@@ -155,7 +156,7 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label={t("glance.todo.dismiss")}
+                      aria-label={`${t("glance.todo.dismiss")} · ${todo.title}`}
                       disabled={patchTodo.isPending}
                       onClick={() => void updateStatus(todo, "dismissed")}
                       className="h-7 w-7 shrink-0 text-glaze-subtle hover:text-glaze-ink"
@@ -167,7 +168,7 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label={t("glance.todo.reopen")}
+                      aria-label={`${t("glance.todo.reopen")} · ${todo.title}`}
                       disabled={patchTodo.isPending}
                       onClick={() => void updateStatus(todo, "open")}
                       className="h-7 w-7 shrink-0 text-glaze-subtle hover:text-glaze-ink"
@@ -201,7 +202,12 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                         </HueTag>
                       )}
                       {todo.dueAt && (
-                        <HueTag hue="lilac" tone="neutral" size="sm">
+                        <HueTag
+                          hue="lilac"
+                          tone="neutral"
+                          size="sm"
+                          className="max-w-full whitespace-normal"
+                        >
                           {todo.dueAt}
                         </HueTag>
                       )}

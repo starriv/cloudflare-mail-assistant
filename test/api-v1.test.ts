@@ -29,6 +29,8 @@ import {
 import { handleV1Api, type V1ApiDeps } from "../src/api/router";
 import { type DashboardDeps, handleDashboard } from "../src/dashboard/router";
 import { API_SCOPES, type ApiScope, type MessageRecord } from "../src/domain/types";
+import { D1GlanceRepository } from "../src/glance/repository";
+import { GlanceService } from "../src/glance/service";
 import { silentLogger } from "../src/lib/logger";
 import { handleEmail } from "../src/pipeline/handle-email";
 import {
@@ -45,6 +47,7 @@ function createSqliteD1(): D1Database {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0003_maintenance.sql", "utf8"));
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
     const stmt: Partial<D1PreparedStatement> & { __sql?: string } = {
@@ -996,5 +999,86 @@ describe("External App API (/api/v1) & Architecture Hardening", () => {
     expect(noImgRes.remoteImagesShown).toBe(false);
     expect(noImgRes.remoteImagesDecision).toBeNull();
     expect(fakeAi.remoteImageCalls).toHaveLength(callsBeforeRules);
+  });
+});
+
+describe("AI 速览接口", () => {
+  it("签名请求必须具备对应读写权限，看板和客户端共用参数检查", async () => {
+    const { deps, db, createSignedClient, dashReq, rawReq, now } = makeHarness();
+    const reader = await createSignedClient(["mail:read"]);
+    const writer = await createSignedClient(["mail:write"]);
+    const both = await createSignedClient(["mail:read", "mail:write"]);
+    const path = "/api/v1/glance";
+    expect((await rawReq(path))?.status).toBe(401);
+    expect((await reader.call(path))?.status).toBe(503);
+    expect((await writer.call(path))?.status).toBe(403);
+    for (const client of [reader, writer]) {
+      expect((await client.call(`${path}/refresh`, { method: "POST" }))?.status).toBe(403);
+      expect((await client.call(`${path}/todos/aaaaaaaa`, { method: "PATCH" }))?.status).toBe(403);
+    }
+    deps.glanceRepo = new D1GlanceRepository(db);
+    deps.glance = new GlanceService({
+      repo: deps.glanceRepo,
+      ai: {
+        async run() {
+          throw new Error("private service details");
+        },
+      },
+      model: "test",
+      timezone: "UTC",
+      gateway: null,
+      config: { enabled: false, windowHours: 24, maxMessages: 50 },
+      logger: silentLogger,
+      now,
+    });
+    expect((await reader.call(path))?.status).toBe(200);
+    for (const [route, method, body, status] of [
+      ["", "POST", {}, 405],
+      ["/refresh", "GET", undefined, 405],
+      ["/refresh", "POST", { windowHours: 169 }, 422],
+      ["/refresh", "POST", { windowHours: 1.5 }, 422],
+      ["/refresh", "POST", { hours: 72 }, 422],
+      ["/refresh", "POST", { windowHours: 72 }, 200],
+      ["/todos/bad", "PATCH", { status: "open" }, 400],
+      ["/todos/aaaaaaaa", "PATCH", { status: "invalid" }, 422],
+      ["/todos/aaaaaaaa", "PATCH", { status: "open", markMessagesRead: 1 }, 422],
+      ["/todos/aaaaaaaa", "PATCH", { status: "open" }, 404],
+    ] as const) {
+      const init = {
+        method,
+        headers: { "content-type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      };
+      const appRes = await both.call(path + route, init);
+      const dashRes = await dashReq(`/dashboard/api/mailbox/glance${route}`, init);
+      expect(appRes?.status).toBe(status);
+      expect(dashRes?.status).toBe(status);
+      expect(dashRes?.headers.has("access-control-allow-origin")).toBe(false);
+    }
+    const refresh = `${path}/refresh`;
+    const invalidMime = await both.call(refresh, {
+      method: "POST",
+      headers: { "content-type": "application/jsonp" },
+      body: "{}",
+    });
+    expect(invalidMime?.status).toBe(415);
+    await deps.store.save(makeMsg("msg1"));
+    const failed = await both.call(refresh, { method: "POST" });
+    expect(failed?.status).toBe(502);
+    expect(await failed?.text()).not.toContain("private service details");
+    expect(await (await reader.call(path))?.text()).not.toContain("private service details");
+    await db.prepare("DROP TABLE ai_glance_state").run();
+    expect((await both.call(refresh, { method: "POST" }))?.status).toBe(500);
+  });
+
+  it("草稿共用的附件保留到最后一份草稿取消引用", async () => {
+    const { deps, now } = makeHarness();
+    const file = { id: "11111111", filename: "a.txt", size: 5, mimeType: "text/plain" };
+    await deps.attachments.create({ ...file, r2Key: "uploads/1", createdAt: now().toISOString() });
+    const draft = await deps.drafts.create({ attachments: [file] }, now());
+    expect(await deps.attachments.deleteMany([file.id])).toEqual([]);
+    expect(await deps.attachments.getMany([file.id])).toHaveLength(1);
+    await deps.drafts.delete(draft.id);
+    expect(await deps.attachments.deleteMany([file.id])).toEqual(["uploads/1"]);
   });
 });

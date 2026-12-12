@@ -23,6 +23,7 @@ function createSqliteD1(withV2 = true): { sqlite: DatabaseSync; db: D1Database }
   sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
   if (withV2) {
     sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0003_maintenance.sql", "utf8"));
   }
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
@@ -56,10 +57,17 @@ function createSqliteD1(withV2 = true): { sqlite: DatabaseSync; db: D1Database }
     prepare: (sql: string) => makeStmt(sql),
     async batch<T = unknown>(stmts: D1PreparedStatement[]) {
       const out: D1Result<T>[] = [];
-      for (const s of stmts) {
-        const rawSql = (s as unknown as { __sql?: string }).__sql?.trim().toUpperCase() ?? "";
-        const isSelect = rawSql.startsWith("SELECT") || rawSql.includes("RETURNING");
-        out.push(isSelect ? await s.all<T>() : await s.run<T>());
+      sqlite.exec("SAVEPOINT d1_batch");
+      try {
+        for (const s of stmts) {
+          const rawSql = (s as unknown as { __sql?: string }).__sql?.trim().toUpperCase() ?? "";
+          const isSelect = rawSql.startsWith("SELECT") || rawSql.includes("RETURNING");
+          out.push(isSelect ? await s.all<T>() : await s.run<T>());
+        }
+        sqlite.exec("RELEASE d1_batch");
+      } catch (err) {
+        sqlite.exec("ROLLBACK TO d1_batch; RELEASE d1_batch");
+        throw err;
       }
       return out;
     },
@@ -154,7 +162,7 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
     });
   });
 
-  it("滑动窗口过滤只拉取窗口内未读、未归档、未拦截、未延后的收件并受上限约束", async () => {
+  it("只选取指定时间内的未读、未归档、未拦截、未延后的收件并受上限约束", async () => {
     const { db } = createSqliteD1();
     const store = new D1MessageStore(db);
     const repo = new D1GlanceRepository(db);
@@ -186,7 +194,7 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
     expect(list.map((m) => m.id)).toEqual(["valid-focus", "valid-inbox"]);
   });
 
-  it("自动汇总去重、空窗口短路、Todo 保留用户状态与错误降级", async () => {
+  it("自动汇总去重、没有未读邮件时短路、Todo 保留用户状态与错误降级", async () => {
     const { db } = createSqliteD1();
     const store = new D1MessageStore(db);
     const repo = new D1GlanceRepository(db);
@@ -245,7 +253,7 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
       now: () => now,
     });
 
-    // 1. 空窗口不调用 AI
+    // 1. 没有未读邮件时不调用 AI
     const emptyRes = await service.refresh({ trigger: "manual" });
     expect(aiCalls).toBe(0);
     expect(emptyRes.state.status).toBe("ready");
@@ -293,7 +301,7 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
     await store.save(makeMsg("m4", { action: "inbox", receivedAt: "2026-12-12T01:50:00.000Z" }));
     const errored = await service.refresh({ trigger: "email", triggerMessageId: "m4" });
     expect(errored.state.status).toBe("error");
-    expect(errored.state.lastError).toContain("workers ai timeout");
+    expect(errored.state.lastError).toContain("超时");
     expect(errored.state.report?.importantItems).toHaveLength(1);
   });
 
@@ -302,6 +310,8 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
     const repo = new D1GlanceRepository(db);
 
     const gen1 = await repo.markRunning({
+      previousGeneration: 0,
+      sourceSignature: "gen1",
       windowHours: 24,
       windowMaxMessages: 50,
       windowStart: "2026-12-11T02:00:00.000Z",
@@ -311,6 +321,8 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
       updatedAt: "2026-12-12T02:00:00.000Z",
     });
     const gen2 = await repo.markRunning({
+      previousGeneration: gen1,
+      sourceSignature: "gen2",
       windowHours: 24,
       windowMaxMessages: 50,
       windowStart: "2026-12-11T02:01:00.000Z",
@@ -322,7 +334,6 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
 
     const res2 = await repo.saveReady({
       generation: gen2,
-      force: false,
       windowHours: 24,
       windowMaxMessages: 50,
       windowStart: "2026-12-11T02:01:00.000Z",
@@ -346,7 +357,6 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
 
     const res1 = await repo.saveReady({
       generation: gen1,
-      force: false,
       windowHours: 24,
       windowMaxMessages: 50,
       windowStart: "2026-12-11T02:00:00.000Z",
@@ -568,6 +578,8 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
 
     // 模拟 Worker 在 running 状态意外中止，超过 120 秒后读状态应降级为 error 且保留 report
     await repo.markRunning({
+      previousGeneration: failed72.state.generation,
+      sourceSignature: "stale",
       windowHours: 24,
       windowMaxMessages: 50,
       windowStart: "2026-12-11T02:00:00.000Z",
@@ -601,6 +613,7 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
         )
         .run(`done-${i}`, `fp-done-${i}`, `Done ${i}`, doneTs, doneTs, doneTs, doneTs);
     }
+    sqlite.exec(`UPDATE ai_glance_todos SET source_message_ids_json = '["m-san"]'`);
     const bounded = await repo.listTodos();
     expect(bounded.filter((t) => t.status === "open")).toHaveLength(3);
     expect(bounded.filter((t) => t.status !== "open")).toHaveLength(50);
@@ -690,4 +703,402 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
     expect(extracted.report.lowPriorityGroups[0]?.count).toBe(1);
     expect(extracted.todos[0]?.sourceMessageIds).toEqual(["tax-uuid-1"]);
   });
+
+  it("验证码邮件即使为 forward 也不进入需要跟进、不生成待办，并降级到可略过验证码分组", () => {
+    const mOtp = makeMsg("otp-uuid-1", {
+      action: "forward",
+      category: "verification",
+      importance: "high",
+      subject: "你的临时 ChatGPT 登录代码",
+      keyInfo: { verificationCode: "391236" },
+    });
+    const mTax = makeMsg("tax-uuid-2", {
+      action: "forward",
+      category: "action_required",
+      importance: "high",
+      subject: "公司税务申报提醒",
+    });
+    const ordered = [mOtp, mTax];
+    const byId = new Map(ordered.map((m) => [m.id, m]));
+
+    const extracted = extractGlanceOutput(
+      {
+        response: JSON.stringify({
+          overview: "收到 1 封验证码和 1 件税务提醒。",
+          importantItems: [
+            {
+              title: "ChatGPT 登录验证码",
+              summary: "验证码 391236。",
+              urgency: "urgent",
+              tag: "验证码",
+              messageIds: [1],
+            },
+            {
+              title: "公司税务申报",
+              summary: "需要月底前申报。",
+              urgency: "urgent",
+              tag: "待报税",
+              messageIds: [2],
+            },
+          ],
+          normalItems: [],
+          lowPriorityGroups: [],
+          todos: [
+            {
+              fingerprint: "chatgpt-otp",
+              title: "输入验证码验证账户",
+              detail: "输入验证码 391236",
+              priority: "high",
+              dueAt: null,
+              messageIds: [1],
+            },
+            {
+              fingerprint: "tax-filing",
+              title: "提交公司税务申报",
+              detail: "",
+              priority: "high",
+              dueAt: null,
+              messageIds: [2],
+            },
+          ],
+        }),
+      },
+      byId,
+      ordered,
+    );
+
+    expect(extracted.report.importantItems.map((i) => i.messageIds)).toEqual([["tax-uuid-2"]]);
+    expect(extracted.todos.map((t) => t.fingerprint)).toEqual(["tax-filing"]);
+    expect(extracted.report.lowPriorityGroups).toEqual([
+      {
+        category: "verification",
+        label: "验证码",
+        count: 1,
+        summary: "一次性登录验证码或临时代码，无需跟进。",
+        messageIds: ["otp-uuid-1"],
+      },
+    ]);
+  });
+});
+
+const now = new Date("2026-12-12T02:00:00.000Z");
+const config = { enabled: true, windowHours: 24, maxMessages: 50 };
+function setupGlance(run: AiRunner["run"]) {
+  const { db, sqlite } = createSqliteD1();
+  const repo = new D1GlanceRepository(db);
+  const service = new GlanceService({
+    repo,
+    ai: { run },
+    model: "test",
+    timezone: "UTC",
+    gateway: null,
+    config,
+    logger: silentLogger,
+    now: () => now,
+  });
+  return {
+    service,
+    repo,
+    sqlite,
+    store: new D1MessageStore(db),
+    mailbox: new D1MailboxRepository(db),
+  };
+}
+
+describe("速览与待办的并发和来源校验", () => {
+  it("并发到达的相同邮件只调用一次模型，新邮件抢先完成后旧结果不能写入待办", async () => {
+    let signalStart!: () => void;
+    let finish!: (value: unknown) => void;
+    const started = new Promise<void>((resolve) => {
+      signalStart = resolve;
+    });
+    const slow = new Promise<unknown>((resolve) => {
+      finish = resolve;
+    });
+    let calls = 0;
+    const { service, store, repo } = setupGlance(async () => {
+      if (++calls === 1) {
+        signalStart();
+        return slow;
+      }
+      return {
+        overview: "最新",
+        todos: [{ title: "新待办", fingerprint: "new", messageIds: [1] }],
+      };
+    });
+    await store.save(makeMsg("a"));
+    const first = service.refresh({ trigger: "email" });
+    const next = service.refresh({ trigger: "email" });
+    await started;
+    expect((await Promise.race([first, next])).state.status).toBe("running");
+    expect(calls).toBe(1);
+    await store.save(makeMsg("b"));
+    const latest = await service.refresh({ trigger: "email" });
+    expect(latest.state.generation).toBe(2);
+    finish({ overview: "旧结果", todos: [{ title: "过时", fingerprint: "old", messageIds: [1] }] });
+    await Promise.all([first, next]);
+    await repo.saveError({ generation: 1, error: "过时错误", updatedAt: now.toISOString() });
+    expect((await repo.listTodos()).map((t) => t.title)).toEqual(["新待办"]);
+    expect((await repo.getState())?.report?.overview).toBe("最新");
+    expect(calls).toBe(2);
+  });
+
+  it("最新邮件已读后可重新整理，概览和详情都能从中断中恢复", async () => {
+    const { service, store, repo, mailbox, sqlite } = setupGlance(async () => ({
+      overview: "待回复",
+      importantItems: [{ title: "请回复", summary: "回复邀请", messageIds: [1] }],
+    }));
+    await store.save(makeMsg("old"));
+    await store.save(makeMsg("new", { receivedAt: "2026-12-12T01:59:00.000Z" }));
+    await store.save(makeMsg("future", { receivedAt: "2026-12-12T02:00:01.000Z" }));
+    const first = await service.refresh({ trigger: "email" });
+    expect(first.state.sourceCount).toBe(2);
+    await mailbox.patch("new", { isRead: true }, now);
+    expect((await repo.summary({ ...config, now })).importantCount).toBe(0);
+    expect((await service.getGlance()).state.report?.overview).toBe("");
+    const updated = await service.refresh({ trigger: "email" });
+    expect(updated.state).toMatchObject({ status: "ready", sourceCount: 1 });
+    expect(updated.state.report?.importantItems[0]?.messageIds).toEqual(["old"]);
+    sqlite.exec(
+      "UPDATE ai_glance_state SET status='running', updated_at='2026-12-12T01:58:00.000Z'",
+    );
+    expect((await service.getGlance()).state.status).toBe("error");
+    expect((await repo.summary({ ...config, now })).status).toBe("error");
+    expect((await service.refresh({ trigger: "email" })).state.status).toBe("ready");
+    await mailbox.patch("old", { archived: true }, now);
+    expect((await service.getGlance()).state.sourceCount).toBe(0);
+    await service.refresh({ trigger: "email" });
+    await mailbox.patch("old", { archived: false }, now);
+    expect((await service.getGlance()).state.sourceCount).toBe(1);
+  });
+
+  it("只有验证码时跳过模型，历史和混合验证码待办不能展示、操作或标记来源已读", async () => {
+    let called = false;
+    const { service, store, repo, mailbox, sqlite } = setupGlance(async () => {
+      called = true;
+      return {};
+    });
+    await store.save(makeMsg("otp", { category: "verification", action: "forward" }));
+    const result = await service.refresh({ trigger: "manual" });
+    expect(result.state.report?.lowPriorityGroups[0]?.messageIds).toEqual(["otp"]);
+    expect(called).toBe(false);
+    await store.save(makeMsg("other"));
+    sqlite.exec(`INSERT INTO ai_glance_todos (id, fingerprint, title, priority, status, source_message_ids_json, first_seen_at, last_seen_at, updated_at)
+      VALUES ('bad', 'otp', '输入代码', 'high','open','["other","otp"]','t','t','t');
+      UPDATE ai_glance_state SET report_json = '{"overview":"旧报告","importantItems":[{"title":"登录","summary":"验证码","messageIds":["otp"]}],"normalItems":[],"lowPriorityGroups":[]}'`);
+    expect(await repo.listTodos()).toEqual([]);
+    expect(await repo.patchTodo("bad", "done", now, true)).toBeNull();
+    expect((await mailbox.get("otp"))?.isRead).toBe(false);
+    expect((await mailbox.get("other"))?.isRead).toBe(false);
+    expect((await service.getGlance()).state.report?.importantItems).toEqual([]);
+    expect(await repo.summary({ ...config, now })).toMatchObject({
+      openTodos: 0,
+      importantCount: 0,
+    });
+  });
+
+  it("重算和重复点击不会改写已忽略待办、关闭时间或已读数量", async () => {
+    const { service, store, repo, mailbox } = setupGlance(async () => ({
+      overview: "新邮件",
+      todos: [{ fingerprint: "respond", title: "回复", messageIds: [1] }],
+    }));
+    await store.save(makeMsg("a"));
+    const first = await service.refresh({ trigger: "manual" });
+    const id = first.todos[0]?.id ?? "";
+    expect((await repo.patchTodo(id, "dismissed", now, true))?.markedReadCount).toBe(1);
+    const later = new Date(now.getTime() + 1000);
+    expect(await repo.patchTodo(id, "dismissed", later, true)).toMatchObject({
+      markedReadCount: 0,
+      todo: { completedAt: now.toISOString() },
+    });
+    await mailbox.patch("a", { isRead: false }, later);
+    await repo.mergeTodos(
+      [
+        {
+          title: "回复",
+          detail: "",
+          priority: "medium",
+          sourceThreadIds: [],
+          sourceMessageIds: ["a"],
+          dueAt: null,
+          fingerprint: "different",
+        },
+      ],
+      later,
+    );
+    const refreshed = await service.refresh({ trigger: "manual", force: true });
+    expect(refreshed.todos.map((t) => t.status)).toEqual(["dismissed"]);
+    expect((await repo.patchTodo(id, "open", later))?.todo.completedAt).toBeNull();
+    await mailbox.batch(["a"], "delete", later);
+    const after = await service.getGlance();
+    expect(after.todos).toEqual([]);
+    expect(after.sources).toEqual({});
+    expect(after.state.report?.importantItems).toEqual([]);
+  });
+
+  it("相同标题和来源的已完成待办不会因指纹和引用顺序改变而重建", async () => {
+    let step = 0;
+    const { service, store, repo } = setupGlance(async () => ({
+      overview: "两封未读",
+      todos: [
+        { fingerprint: `reply-${++step}`, title: "回复", messageIds: step === 1 ? [1, 2] : [2, 1] },
+      ],
+    }));
+    await store.save(makeMsg("a"));
+    await store.save(makeMsg("b"));
+    const first = await service.refresh({ trigger: "manual" });
+    const id = first.todos[0]?.id ?? "";
+    await repo.patchTodo(id, "done", now);
+    const refreshed = await service.refresh({ trigger: "manual", force: true });
+    expect(refreshed.todos).toMatchObject([{ id, status: "done" }]);
+  });
+
+  it("某一条待办写入失败，事务回滚并保留上一份速览", async () => {
+    let step = 0;
+    const { service, store, repo, sqlite } = setupGlance(async () =>
+      ++step === 1
+        ? { overview: "上一份" }
+        : {
+            overview: "第二份",
+            todos: [
+              { title: "确认", fingerprint: "a", messageIds: [1] },
+              { title: "回复", fingerprint: "b", messageIds: [1] },
+            ],
+          },
+    );
+    await store.save(makeMsg("a"));
+    await service.refresh({ trigger: "manual" });
+    sqlite.exec(
+      "CREATE TRIGGER fail_todo BEFORE INSERT ON ai_glance_todos WHEN NEW.fingerprint = 'b' BEGIN SELECT RAISE(ABORT, 'failed insert'); END",
+    );
+    await expect(service.refresh({ trigger: "manual", force: true })).rejects.toThrow(
+      "failed insert",
+    );
+    expect((await repo.getState())?.report?.overview).toBe("上一份");
+    expect(await repo.listTodos()).toEqual([]);
+    expect((await service.getGlance()).state.lastError).not.toContain("failed insert");
+  });
+
+  it("只丢弃异常条目，拆分混合分组，合并重复分类并提升只有待办引用的邮件", () => {
+    const messages = [
+      makeMsg("otp", { category: "verification" }),
+      makeMsg("tax", { category: "action_required" }),
+      makeMsg("other"),
+      makeMsg("ad1", { category: "promotion" }),
+      makeMsg("ad2", { category: "promotion" }),
+      makeMsg("reply"),
+    ];
+    const result = extractGlanceOutput(
+      {
+        choices: [
+          {
+            message: {
+              content:
+                "```json\n" +
+                JSON.stringify({
+                  overview: "， —： 六封未读",
+                  importantItems: [
+                    { title: "输入代码", summary: "混合验证码", messageIds: [1, "m2"] },
+                  ],
+                  normalItems: [
+                    null,
+                    { title: "正常", summary: "通知", messageIds: [3, {}, null, 1.5] },
+                    { title: "重复", summary: "重复", messageIds: ["#3"] },
+                  ],
+                  lowPriorityGroups: [
+                    { category: "promotion", summary: "甲", messageIds: [4, 6] },
+                    { category: "promotion", summary: "乙", messageIds: [4, 5] },
+                  ],
+                  todos: [
+                    { title: "输入验证码", messageIds: [1, 2] },
+                    { title: "回复来信", messageIds: ["#6"], fingerprint: "reply" },
+                    { title: "回复来信", messageIds: ["#6"], fingerprint: "reply" },
+                  ],
+                }) +
+                "\n```",
+            },
+          },
+        ],
+      },
+      new Map(messages.map((m) => [m.id, m])),
+      messages,
+    );
+    expect(result.report.overview).toBe("六封未读");
+    expect(result.todos.map((t) => t.title)).toEqual(["回复来信"]);
+    expect(result.report.importantItems.flatMap((i) => i.messageIds)).toEqual(["tax", "reply"]);
+    expect(result.report.normalItems.map((i) => i.title)).toEqual(["正常"]);
+    expect(result.report.lowPriorityGroups.map((g) => g.messageIds)).toEqual([
+      ["ad1", "ad2"],
+      ["otp"],
+    ]);
+    expect(JSON.stringify(result)).not.toContain("输入代码");
+    expect(() => extractGlanceOutput({ overview: "： —" }, new Map())).toThrow();
+  });
+});
+
+it("合并摘要的部分来源已删，保留其余需处理的邮件，去掉旧标题、金额和摘要", async () => {
+  const { store, service, mailbox } = setupGlance(async () => ({
+    overview: "敏感事项",
+    importantItems: [{ title: "敏感标题", summary: "敏感摘要", messageIds: [1, 2] }],
+  }));
+  await store.save(makeMsg("secret", { keyInfo: { amount: "$123" } }));
+  await store.save(makeMsg("keep"));
+  await service.refresh({ trigger: "manual" });
+  await mailbox.batch(["secret"], "delete", now);
+  const result = await service.getGlance();
+  expect(result.state.report?.importantItems[0]?.messageIds).toEqual(["keep"]);
+  expect(JSON.stringify(result)).not.toMatch(/敏感|\$123|secret/);
+});
+
+it("旧待办滑出当前时间窗后，同线程新回复到达时仍会把旧待办传给模型去重", async () => {
+  const { db } = createSqliteD1();
+  const isolatedStore = new D1MessageStore(db);
+  const isolatedRepo = new D1GlanceRepository(db);
+  const isolatedPrompts: string[] = [];
+  const isolatedService = new GlanceService({
+    repo: isolatedRepo,
+    ai: {
+      async run(_model, input) {
+        const msgs = (input as { messages?: Array<{ role: string; content: string }> }).messages;
+        isolatedPrompts.push(msgs?.find((m) => m.role === "user")?.content ?? "");
+        return { overview: "最新回复" };
+      },
+    },
+    model: "test",
+    timezone: "UTC",
+    gateway: null,
+    config,
+    logger: silentLogger,
+    now: () => now,
+  });
+  await isolatedStore.save(
+    makeMsg("yesterday-msg", {
+      threadId: "thread-shared",
+      receivedAt: "2026-12-10T01:00:00.000Z",
+      isRead: true,
+    }),
+  );
+  await isolatedRepo.mergeTodos(
+    [
+      {
+        fingerprint: "yesterday-fp",
+        title: "昨天开启的线程待办",
+        detail: "",
+        priority: "high",
+        dueAt: null,
+        sourceMessageIds: ["yesterday-msg"],
+        sourceThreadIds: ["thread-shared"],
+      },
+    ],
+    new Date("2026-12-10T02:00:00.000Z"),
+  );
+  await isolatedStore.save(
+    makeMsg("today-reply", {
+      threadId: "thread-shared",
+      receivedAt: "2026-12-12T01:30:00.000Z",
+      isRead: false,
+    }),
+  );
+  await isolatedService.refresh({ trigger: "manual" });
+  expect(isolatedPrompts[0]).toContain("fp=yesterday-fp | status=open | title=昨天开启的线程待办");
 });

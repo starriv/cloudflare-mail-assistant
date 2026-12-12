@@ -54,6 +54,8 @@ export interface DocumentExtractor {
   ): Promise<ExtractedAttachment[]>;
 }
 
+export const RAW_DELETE_LIMIT = 1000;
+
 export interface PurgeResult {
   purged: number;
   rawKeys: string[];
@@ -61,8 +63,10 @@ export interface PurgeResult {
 
 export interface MessageStore {
   save(record: MessageRecord): Promise<void>;
-  /** 清理过期数据，返回需要从 R2 删除的对象键（.eml 原文与孤立上传附件） */
-  purgeBefore(cutoff: Date): Promise<PurgeResult>;
+  /** 清理过期数据，返回第一批需要从 R2 删除的原文与附件键。 */
+  purgeBefore(cutoff: Date, now?: Date): Promise<PurgeResult>;
+  pendingRawDeletes?(after: string): Promise<string[]>;
+  ackRawDeletes?(keys: readonly string[]): Promise<void>;
   findThreadId?(messageIds: readonly string[]): Promise<string | null>;
   purgeExpiredAux?(now: Date): Promise<void>;
 }

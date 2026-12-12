@@ -14,6 +14,7 @@ import {
 
 describe("URL 状态", () => {
   it("非法值回落到默认值", () => {
+    expect(parseViewState("?range=constructor").range).toBe("7d");
     expect(parseViewState("?range=99d&action=nope&category=spam&escalated=yes")).toEqual({
       range: "7d",
       q: "",
@@ -58,6 +59,10 @@ describe("URL 状态", () => {
       id: "",
     });
     expect(parseMailboxState("?view=sent").view).toBe("focus");
+    for (const view of ["all", "focus", "inbox", "quarantine"] as const) {
+      const state = { ...parseMailboxState(""), view };
+      expect(parseMailboxState(serializeMailboxState(state)).view).toBe(view);
+    }
     const s = parseMailboxState("?view=snoozed&hasKeyInfo=verificationCode&q=otp&id=m1");
     expect(hasActiveMailboxFilters(s)).toBe(true);
     expect(serializeMailboxState(s)).toBe("?view=snoozed&q=otp&hasKeyInfo=verificationCode&id=m1");

@@ -1,0 +1,9 @@
+<draft>
+Subject: {{subject}}
+Body:
+{{body}}
+</draft>
+
+<user_instruction>
+{{instruction}}
+</user_instruction>

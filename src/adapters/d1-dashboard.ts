@@ -8,6 +8,8 @@ import type {
 import { ACTIONS, type Action, type Category, type MessageRecord } from "../domain/types";
 import { D1GlanceRepository } from "../glance/repository";
 import type { GlanceSummary } from "../glance/types";
+import { DEFAULT_GLANCE_SETTINGS } from "../policy/defaults";
+import { type Settings, SettingsSchema } from "../policy/schema";
 import { fromRow, type Row, softDeleteMessages } from "./d1-store";
 
 const PATH_SQL = `COALESCE(json_extract(classifier_trace, '$.resolvedBy'), decision_source)`;
@@ -157,33 +159,20 @@ function rows<T>(r: D1Result | undefined): T[] {
   return (r?.results ?? []) as T[];
 }
 
-function parseGlanceSettings(raw: string | undefined): {
-  enabled: boolean;
-  windowHours: number;
-  maxMessages: number;
-} {
-  const fallback = { enabled: true, windowHours: 24, maxMessages: 50 };
-  if (!raw) return fallback;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return {
-      enabled: typeof parsed.glanceEnabled === "boolean" ? parsed.glanceEnabled : true,
-      windowHours:
-        typeof parsed.glanceWindowHours === "number" &&
-        Number.isInteger(parsed.glanceWindowHours) &&
-        parsed.glanceWindowHours >= 1 &&
-        parsed.glanceWindowHours <= 168
-          ? parsed.glanceWindowHours
-          : 24,
-      maxMessages:
-        typeof parsed.glanceMaxMessages === "number" &&
-        Number.isInteger(parsed.glanceMaxMessages) &&
-        parsed.glanceMaxMessages >= 5 &&
-        parsed.glanceMaxMessages <= 100
-          ? parsed.glanceMaxMessages
-          : 50,
-    };
-  } catch {
-    return fallback;
+const StoredSettingsSchema = SettingsSchema.partial();
+
+function parseGlanceSettings(raw: string | undefined) {
+  let settings: Partial<Settings> = {};
+  if (raw) {
+    try {
+      settings = StoredSettingsSchema.safeParse(JSON.parse(raw)).data ?? { glanceEnabled: false };
+    } catch {
+      settings = { glanceEnabled: false };
+    }
   }
+  return {
+    enabled: settings.glanceEnabled ?? DEFAULT_GLANCE_SETTINGS.glanceEnabled,
+    windowHours: settings.glanceWindowHours ?? DEFAULT_GLANCE_SETTINGS.glanceWindowHours,
+    maxMessages: settings.glanceMaxMessages ?? DEFAULT_GLANCE_SETTINGS.glanceMaxMessages,
+  };
 }

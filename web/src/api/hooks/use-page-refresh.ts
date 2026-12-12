@@ -1,7 +1,7 @@
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { Page } from "@/lib/url-state";
-import { glanceKeys } from "../domains/glance";
+import { glanceKeys } from "../domains/glance-keys";
 import { mailboxKeys } from "../domains/mailbox";
 import { messageKeys } from "../domains/messages";
 import { statsKeys } from "../domains/stats";
@@ -14,17 +14,14 @@ export function usePageRefresh(page: Page) {
   const isFetchingMailbox = useIsFetching({ queryKey: mailboxKeys.all }) > 0;
   const isFetchingLegacy = useIsFetching({ queryKey: messageKeys.all }) > 0;
   const isRefreshing =
-    page === "overview"
-      ? isFetchingOverview
-      : page === "glance"
-        ? isFetchingGlance
-        : isFetchingMailbox || isFetchingLegacy;
+    (page !== "sent" && isFetchingGlance) ||
+    (page === "overview" ? isFetchingOverview : isFetchingMailbox || isFetchingLegacy);
 
   const refresh = useCallback(() => {
+    if (page !== "sent") void client.invalidateQueries({ queryKey: glanceKeys.all });
     if (page === "overview") {
       void client.invalidateQueries({ queryKey: statsKeys.all });
     } else if (page === "glance") {
-      void client.invalidateQueries({ queryKey: glanceKeys.all });
       void client.invalidateQueries({ queryKey: mailboxKeys.counts() });
     } else {
       void client.invalidateQueries({ queryKey: mailboxKeys.all });

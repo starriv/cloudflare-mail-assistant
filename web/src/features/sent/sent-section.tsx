@@ -54,7 +54,6 @@ export function SentSection({
 
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
   const filtered = hasActiveOutboxFilters(filters);
-  const stale = query.isPlaceholderData;
 
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
@@ -98,7 +97,7 @@ export function SentSection({
       toast({ title: t("mailbox.batchDone", { count: res.affected }), status: "normal" });
     } catch (err) {
       toast({
-        title: t("messages.deleteFailed", {
+        title: t("common.actionFailed", {
           message: err instanceof Error ? err.message : String(err),
         }),
         status: "error",
@@ -277,21 +276,16 @@ export function SentSection({
           )}
         </div>
       ) : (
-        <div
-          className={cn("transition-opacity duration-150", stale && "opacity-60")}
-          aria-busy={stale}
-        >
-          <SentTable
-            items={items}
-            selectedId={selectedId}
-            checkedIds={checkedIds}
-            onToggleCheck={toggleCheck}
-            onToggleAll={toggleAll}
-            onToggleStar={handleToggleStar}
-            onDeleteOne={(id) => setConfirmIds([id])}
-            onOpen={onOpen}
-          />
-        </div>
+        <SentTable
+          items={items}
+          selectedId={selectedId}
+          checkedIds={checkedIds}
+          onToggleCheck={toggleCheck}
+          onToggleAll={toggleAll}
+          onToggleStar={handleToggleStar}
+          onDeleteOne={(id) => setConfirmIds([id])}
+          onOpen={onOpen}
+        />
       )}
 
       {query.isFetchNextPageError && (

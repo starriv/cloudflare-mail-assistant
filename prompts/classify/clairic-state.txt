@@ -1,0 +1,16 @@
+【系统检测】
+SPF {{spf}}；DKIM {{dkim}}；DMARC {{dmarc}}；群发邮件：{{#if bulk}}是{{/if}}{{#if notBulk}}否{{/if}}
+{{#if allowlistSpoofSuspected}}
+警告：发件地址被用户设为信任，但 DMARC 未通过，可能是伪造
+{{/if}}
+{{#if hasDetectedOtp}}
+解析器识别到验证码：{{detectedOtp}}
+{{/if}}
+
+【邮件】
+发件人：{{sender}}
+主题：{{subject}}
+日期：{{date}}
+附件：{{attachments}}
+
+{{content}}

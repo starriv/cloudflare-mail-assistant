@@ -11,6 +11,7 @@ function createSqliteD1(): D1Database {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0003_maintenance.sql", "utf8"));
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
     const stmt: Partial<D1PreparedStatement> & { __sql?: string } = {
@@ -255,5 +256,68 @@ describe("D1 adapters (real SQLite)", () => {
     const stats = await repo.stats(new Date("2026-11-29T00:00:00.000Z"), 480);
     expect(stats.total).toBe(1);
     expect(stats.byAction.inbox).toBe(1);
+  });
+});
+
+describe("0003 迁移与同步", () => {
+  it("按 JSON 路径更新类别和发件人规则，已有客户端可增量同步，重复执行不改序号", () => {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
+    sqlite.exec(`
+      INSERT INTO sync_state VALUES ('messages', 20);
+      INSERT INTO messages (id, received_at, from_address, to_address, subject, action, decision_source, decision_reason, sync_seq)
+      VALUES ('m1','t','a','b','1','digest','ai','这类邮件设为放进早报',1),
+             ('m2','t','a','b','2','digest','rule','发件人规则：hello',2),
+             ('m3','t','a','b','3','forward','rule','重要',3);
+    `);
+    const rules = {
+      categories: { action_required: { action: "digest", review: true } },
+      senderRules: [
+        { action: "digest", note: '保留 "action":"digest"' },
+        { action: "quarantine", note: "保留这条" },
+      ],
+    };
+    sqlite
+      .prepare("INSERT INTO policies VALUES ('rules', ?, 'u','t')")
+      .run(JSON.stringify(rules).replaceAll('"action":', '"action" :\n  '));
+    sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
+    const migration = readFileSync("migrations/0003_maintenance.sql", "utf8");
+    for (let i = 0; i < 2; i++) {
+      sqlite.exec(migration);
+      const policy = sqlite.prepare("SELECT data FROM policies WHERE kind = 'rules'").get();
+      expect(JSON.parse(String(policy?.data))).toEqual({
+        categories: { action_required: { action: "inbox", review: true } },
+        senderRules: [
+          { action: "inbox", note: '保留 "action":"digest"' },
+          { action: "quarantine", note: "保留这条" },
+        ],
+      });
+      expect(sqlite.prepare("SELECT seq FROM sync_state WHERE k='messages'").get()?.seq).toBe(22);
+      expect(
+        sqlite
+          .prepare(
+            "SELECT id, sync_seq, decision_reason FROM messages WHERE sync_seq > 20 ORDER BY sync_seq",
+          )
+          .all(),
+      ).toEqual([
+        { id: "m1", sync_seq: 21, decision_reason: "归入普通收件" },
+        { id: "m2", sync_seq: 22, decision_reason: "发件人规则：hello" },
+      ]);
+      expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    }
+    sqlite.close();
+  });
+
+  it("概览与收信共用设置校验和默认值", async () => {
+    const db = createSqliteD1();
+    const repo = new D1DashboardRepository(db);
+    const policies = new D1PolicyStore(db);
+    const save = (data: unknown, at: string, previous: string | null) =>
+      policies.put("settings", data, { updatedAt: at, updatedBy: "test" }, previous);
+    await save({ glanceEnabled: false, glanceWindowHours: 48 }, "t1", null);
+    const stats = async () => (await repo.stats(new Date(0), 0)).glanceSummary;
+    expect(await stats()).toMatchObject({ enabled: false, windowHours: 48, windowMaxMessages: 50 });
+    await save({ glanceEnabled: false, glanceWindowHours: 169 }, "t2", "t1");
+    expect(await stats()).toMatchObject({ enabled: false, windowHours: 24 });
   });
 });

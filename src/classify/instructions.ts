@@ -24,3 +24,10 @@ export function instructionsFrom(rules: Pick<Rules, "categories" | "guidance">):
 export function plainText(s: string): string {
   return s.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
 }
+
+export function categoryDescriptions(instr: AiInstructions) {
+  return CATEGORIES.map((name) => ({
+    name,
+    description: plainText(instr.categories[name]),
+  }));
+}

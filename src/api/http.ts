@@ -87,7 +87,7 @@ export function preflightResponse(): Response {
 }
 
 export function parseJsonBytes(contentType: string | null, bytes: Uint8Array): unknown {
-  if (!contentType?.toLowerCase().startsWith("application/json")) {
+  if (contentType?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
     throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type 必须是 application/json");
   }
   if (!bytes.byteLength) {

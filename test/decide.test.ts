@@ -84,5 +84,20 @@ describe("aiDecision", () => {
         null,
       ).action,
     ).toBe("inbox");
+    expect(
+      aiDecision(
+        classification({ category: "verification", needsFollowUp: true }),
+        signals(),
+        {
+          ...cfg,
+          forwardVerification: false,
+          categories: {
+            ...cfg.categories,
+            verification: { ...cfg.categories.verification, action: "inbox" },
+          },
+        },
+        null,
+      ).action,
+    ).toBe("inbox");
   });
 });

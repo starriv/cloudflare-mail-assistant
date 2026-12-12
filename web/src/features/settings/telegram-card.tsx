@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Tile } from "@/components/ui/tile";
 import { useToast } from "@/components/ui/toast";
+import { useCopy } from "@/lib/use-copy";
 
 export interface TelegramCardProps {
   settings: Pick<Settings, "telegramSummaries" | "telegramQuiet">;
@@ -22,6 +23,7 @@ export function TelegramCard({ settings, onChange, headerMeta }: TelegramCardPro
   const chats = useTelegramChats();
   const test = useTelegramTest();
   const toast = useToast();
+  const copy = useCopy();
   const s = status.data;
   const ready = Boolean(s?.bot && s.chatId && !s.issue);
 
@@ -161,15 +163,7 @@ export function TelegramCard({ settings, onChange, headerMeta }: TelegramCardPro
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() =>
-                        navigator.clipboard.writeText(c.id).then(() =>
-                          toast({
-                            title: t("settings.telegram.copiedChatId"),
-                            description: c.id,
-                            status: "normal",
-                          }),
-                        )
-                      }
+                      onClick={() => void copy(c.id, t("settings.telegram.copiedChatId"))}
                     >
                       <Copy aria-hidden="true" size={14} weight="bold" />
                       {t("common.copy")}

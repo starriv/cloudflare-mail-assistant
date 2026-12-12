@@ -120,6 +120,19 @@ describe("toClassification", () => {
     expect(c.importance).toBe("normal");
     expect(c.needsFollowUp).toBe(true);
   });
+
+  it("类别为 verification 时即使模型返回 needs_follow_up=true 也强制置为 false", () => {
+    const c = toClassification(
+      {
+        ...answers,
+        [FIELD.category]: { value: "verification", valid: true, confidence: 0.96 },
+        [FIELD.needsFollowUp]: { value: true, valid: true },
+      },
+      input,
+    );
+    expect(c.category).toBe("verification");
+    expect(c.needsFollowUp).toBe(false);
+  });
 });
 
 describe("extractAnswers", () => {

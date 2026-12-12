@@ -27,7 +27,7 @@
     }
   ],
 
-  // 原始邮件归档（.eml），配合 R2 生命周期规则自动过期
+  // 原始邮件归档（.eml），由每日清理任务按保留时间删除，保留标星和已发送邮件
   "r2_buckets": [{ "binding": "RAW_MAIL", "bucket_name": "mail-assistant-raw" }],
 
   // 每天 UTC 00:00 清理过期记录和旧待办

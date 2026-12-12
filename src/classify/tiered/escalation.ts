@@ -30,7 +30,7 @@ export function escalationReason(c: Classification, policy: EscalationPolicy): s
     return `类别 ${c.category} 需要复核`;
   }
   if (policy.reviewHighImportance && (c.importance === "high" || c.needsFollowUp)) {
-    return c.importance === "high" ? "高重要度需要复核" : "需要跟进需要复核";
+    return c.importance === "high" ? "高重要度需要复核" : "跟进事项需要复核";
   }
   return null;
 }

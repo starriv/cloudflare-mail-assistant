@@ -30,7 +30,7 @@ export {
   useUpdateDraft,
   useUploadAttachment,
 } from "./domains/mailbox";
-export { messagesApi, useDeleteMessages, useMessage, useMessages } from "./domains/messages";
+export { messagesApi, useMessage, useMessages } from "./domains/messages";
 export {
   useCachedSettings,
   useReloadPolicy,

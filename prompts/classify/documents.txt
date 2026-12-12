@@ -1,0 +1,3 @@
+{{#each documents}}{{#if separator}}
+
+{{/if}}{{text}}{{/each}}

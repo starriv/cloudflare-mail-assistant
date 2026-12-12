@@ -1,6 +1,5 @@
 import { Archive, CheckCircle, Trash } from "@phosphor-icons/react";
 import type { BatchOp } from "@server/api/contract";
-import { cn } from "cn";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBatchMessages, useMailboxCounts, useMailboxMessages, usePatchMessage } from "@/api";
@@ -15,6 +14,7 @@ import {
   type MailboxFilters,
   type MailboxViewState,
 } from "@/lib/url-state";
+import { useCopy } from "@/lib/use-copy";
 import { MessageFilters } from "./message-filters";
 import { MessageTable } from "./message-table";
 
@@ -42,7 +42,6 @@ export function MessagesSection({
 
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
   const filtered = hasActiveMailboxFilters(filters);
-  const stale = query.isPlaceholderData;
 
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
@@ -77,14 +76,9 @@ export function MessagesSection({
     [patch],
   );
 
-  const handleCopyValue = useCallback(
-    (label: string, value: string) => {
-      void navigator.clipboard?.writeText(value).then(() => {
-        toast({ title: t("mailbox.copiedValue", { label, value }), status: "normal" });
-      });
-    },
-    [t, toast],
-  );
+  const copy = useCopy();
+  const handleCopyValue = (label: string, value: string) =>
+    void copy(value, t("mailbox.copiedValue", { label }));
 
   async function runBatch(op: BatchOp) {
     if (!visibleChecked.length) return;
@@ -95,7 +89,7 @@ export function MessagesSection({
       toast({ title: t("mailbox.batchDone", { count: res.affected }), status: "normal" });
     } catch (err) {
       toast({
-        title: t("messages.deleteFailed", {
+        title: t("common.actionFailed", {
           message: err instanceof Error ? err.message : String(err),
         }),
         status: "error",
@@ -223,22 +217,17 @@ export function MessagesSection({
           )}
         </div>
       ) : (
-        <div
-          className={cn("transition-opacity duration-150", stale && "opacity-60")}
-          aria-busy={stale}
-        >
-          <MessageTable
-            items={items}
-            selectedId={selectedId}
-            checkedIds={checkedIds}
-            onToggleCheck={toggleCheck}
-            onToggleAll={toggleAll}
-            onToggleStar={handleToggleStar}
-            onCopyValue={handleCopyValue}
-            onDeleteOne={(id) => setConfirmIds([id])}
-            onOpen={onOpen}
-          />
-        </div>
+        <MessageTable
+          items={items}
+          selectedId={selectedId}
+          checkedIds={checkedIds}
+          onToggleCheck={toggleCheck}
+          onToggleAll={toggleAll}
+          onToggleStar={handleToggleStar}
+          onCopyValue={handleCopyValue}
+          onDeleteOne={(id) => setConfirmIds([id])}
+          onOpen={onOpen}
+        />
       )}
 
       {query.isFetchNextPageError && (

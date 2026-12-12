@@ -94,6 +94,9 @@ function withTrace(
   c: Classification,
   classifier: string,
 ): Classification & { trace: ClassifierTrace } {
+  if (c.category === "verification" && c.needsFollowUp !== false) {
+    c = { ...c, needsFollowUp: false };
+  }
   if (c.trace) return c as Classification & { trace: ClassifierTrace };
   return {
     ...c,

@@ -10,7 +10,7 @@
 图片总数：{{totalImages}}；疑似追踪像素（宽或高 <= 2px）：{{trackingPixelCount}}；内容图片数：{{contentImageCount}}
 代表性图片：
 {{#each images}}
-- 域名={{host}} 路径={{path}} 尺寸={{dimensions}} 描述={{alt}} 含查询参数={{hasQuery}} 出现次数={{count}}
+- 域名={{host}} 路径={{path}} 尺寸={{> image-dimensions}} 描述={{alt}}{{#if missingAlt}}无{{/if}} 含查询参数={{#if hasQuery}}是{{/if}}{{#if noQuery}}否{{/if}} 出现次数={{count}}
 {{/each}}
 
 【正文节选】

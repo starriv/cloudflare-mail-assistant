@@ -35,6 +35,7 @@ export interface EmailDeps {
 export type Delivery = "forwarded" | "summary" | "summary+forwarded" | "stored";
 
 export interface Outcome {
+  saved: boolean;
   id: string;
   decision: Decision;
   delivery: Delivery;
@@ -50,10 +51,10 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
   const forwardOriginal = async (decision: Decision, recordFallback = false): Promise<Outcome> => {
     await inbound.forward(config.destination, assistantHeaders(decision, null));
     log.info("mail_forwarded", { source: decision.source, reason: decision.reason });
-    if (recordFallback) {
-      await saveBestEffort(deps.store, toFallbackRecord(id, receivedAt, inbound, decision), log);
-    }
-    return { id, decision, delivery: "forwarded", classification: null };
+    const saved =
+      recordFallback &&
+      (await saveBestEffort(deps.store, toFallbackRecord(id, receivedAt, inbound, decision), log));
+    return { id, saved, decision, delivery: "forwarded", classification: null };
   };
 
   if (inbound.rawSize > config.maxParseBytes) {
@@ -127,12 +128,12 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
       receivedAt,
       log,
     });
-    await saveBestEffort(deps.store, record, log);
+    const saved = await saveBestEffort(deps.store, record, log);
     if (classification && deps.channels.length) {
       await broadcast(
         deps.channels,
         toSummaryNotice({
-          id,
+          id: saved ? id : null,
           mail,
           classification,
           signals,
@@ -143,7 +144,7 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
         log,
       );
     }
-    return { id, decision, delivery, classification };
+    return { id, saved, decision, delivery, classification };
   }
 
   try {
@@ -152,7 +153,7 @@ export async function handleEmail(inbound: InboundEmail, deps: EmailDeps): Promi
     log.error("store_failed", errorFields(err));
     return forwardOriginal(fallbackDecision("保存邮件失败"));
   }
-  return { id, decision, delivery: "stored", classification };
+  return { id, saved: true, decision, delivery: "stored", classification };
 }
 
 interface DeliverArgs {
@@ -240,8 +241,10 @@ async function archiveRaw(
 async function saveBestEffort(store: MessageStore, record: MessageRecord, log: Logger) {
   try {
     await store.save(record);
+    return true;
   } catch (err) {
     log.warn("store_failed_after_forward", errorFields(err));
+    return false;
   }
 }
 

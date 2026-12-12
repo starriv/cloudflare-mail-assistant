@@ -55,21 +55,32 @@ export async function resolve<K extends PolicyKind>(
   kind: K,
   env: EnvDefaults,
   logger: Logger,
+  options: { strict?: boolean } = {},
 ): Promise<Resolved<K>> {
   const defaults = defaultsFor(kind, env);
   try {
     const stored = await store.get(kind);
     if (!stored) return { data: defaults, meta: null, invalid: false };
     const { data, ...meta } = stored;
+    // 清理依赖用户保存的保留天数。已有配置缺少这个值时不能按默认天数删信。
+    if (
+      options.strict &&
+      kind === "settings" &&
+      (!data || typeof data !== "object" || !Object.hasOwn(data, "retentionDays"))
+    ) {
+      throw new Error("保存的配置缺少邮件保留天数");
+    }
     const parsed = POLICY_SCHEMAS[kind].safeParse(mergeDefaults(kind, data, defaults));
     if (parsed.success) {
       return { data: parsed.data as PolicyData[K], meta, invalid: false };
     }
+    if (options.strict) throw new Error(`保存的配置无效：${kind}`);
     logger.error("policy_invalid", { kind });
     return { data: defaults, meta, invalid: true };
   } catch (err) {
     logger.error("policy_load_failed", { kind, ...errorFields(err) });
-    return { data: defaults, meta: null, invalid: false };
+    if (options.strict) throw err;
+    return { data: defaults, meta: null, invalid: true };
   }
 }
 
@@ -83,7 +94,8 @@ export async function loadPolicy(
     resolve(store, "rules", env, logger),
   ]);
   return {
-    settings: s.data,
+    // 设置不可用时仍接收邮件，但不要擅自开启批量分析。
+    settings: s.invalid ? { ...s.data, glanceEnabled: false } : s.data,
     rules: r.data,
   };
 }

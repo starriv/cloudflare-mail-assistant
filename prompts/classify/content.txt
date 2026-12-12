@@ -1,0 +1,3 @@
+{{#if empty}}(正文为空){{/if}}{{body}}{{#if hasBoth}}
+
+{{/if}}{{documents}}

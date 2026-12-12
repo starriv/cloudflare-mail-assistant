@@ -64,7 +64,7 @@
     <text x="280.5" y="245.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#8C4D10">00:00 UTC</text>
   </g>
         <line x1="60" y1="272" x2="318" y2="272" stroke="#EDF0F6" stroke-width="1"/>
-        <text x="60" y="294" font-size="12" font-weight="500" fill="#747F94">每日定时唤醒 · 生成早报与过期归档清理</text>
+        <text x="60" y="294" font-size="12" font-weight="500" fill="#747F94">每天清理过期邮件与附件</text>
       </g>
 <g filter="url(#cardShadow)">
         <rect x="44" y="336" width="290" height="104" rx="16" fill="#FFFFFF" stroke="#E3E8F1" stroke-width="1"/>
@@ -92,7 +92,7 @@
     <g transform="translate(425,103)" fill="none" stroke="#3F45AD" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M11 2.5 4.5 11h5.2L8.8 17.5 15.5 9h-5.2L11 2.5Z"/>
   </g>
-    <text x="464" y="111" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="700" fill="#181D26">mail-assistant</text>
+    <text x="464" y="111" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="700" fill="#181D26">cloudflare-mail</text>
     <text x="464" y="128" font-size="11.5" font-weight="500" fill="#747F94">AI-Native Mailbox Worker</text>
     <g>
     <rect x="634" y="101" width="68" height="22" rx="11" fill="#E8F8E3"/>
@@ -111,7 +111,7 @@
         <rect x="426" y="265" width="26" height="20" rx="6" fill="#ECEEFE"/>
         <text x="439" y="278.8" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#3F45AD">02</text>
         <text x="460" y="279.5" font-size="13" font-weight="700" fill="#181D26">双向收发与三通道分流</text>
-        <text x="428" y="307" font-size="11.5" font-weight="500" fill="#747F94">即时直达 · 每日早报 · 静默隔离 · 域名原生发信</text>
+        <text x="428" y="307" font-size="11.5" font-weight="500" fill="#747F94">重点直达 · 普通收件 · 静默隔离 · 域名发信</text>
       </g>
 <g>
         <rect x="414" y="342" width="290" height="78" rx="12" fill="#F6F8FC" stroke="#EBEEF5" stroke-width="1"/>
@@ -177,7 +177,7 @@
         <rect x="800" y="381" width="44" height="20" rx="6" fill="#E8F8E3"/>
         <text x="822" y="394.5" text-anchor="middle" font-size="10.2" font-weight="700" fill="#216924">主渠道</text>
         <text x="852" y="395" font-size="12.5" font-weight="700" fill="#181D26">Web &amp; Email</text>
-        <text x="1080" y="395" text-anchor="end" font-size="11.5" font-weight="500" fill="#747F94">工作台 · 主邮箱摘要与早报</text>
+        <text x="1080" y="395" text-anchor="end" font-size="11.5" font-weight="500" fill="#747F94">工作台 · AI 速览与待办</text>
       </g>
 <line x1="800" y1="412" x2="1080" y2="412" stroke="#EDF0F6" stroke-width="1"/>
       <g>

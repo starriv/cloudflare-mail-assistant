@@ -14,14 +14,19 @@ export function GlanceStatusCard({ stats }: { stats: StatsResponse }) {
   const escShare = stats.total ? formatPercent(stats.escalated / stats.total, locale) : "0%";
 
   return (
-    <Tile
-      size="s"
-      tone="white"
-      onClick={() => navigate(PAGE_PATH.glance)}
-      className="flex flex-col justify-between gap-4"
-    >
+    <Tile size="s" tone="white" className="flex flex-col justify-between gap-4">
       <div className="flex items-center justify-between gap-2 text-[14px] font-bold text-glaze-ink">
-        <span>{t("overview.glanceCard.title")}</span>
+        <a
+          href={PAGE_PATH.glance}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            navigate(PAGE_PATH.glance);
+          }}
+          className="text-inherit no-underline after:absolute after:inset-0 after:rounded-tile focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-glaze-accent"
+        >
+          {t("overview.glanceCard.title")}
+        </a>
         <Sparkle size={18} weight="duotone" className="text-glaze-active-icon" aria-hidden="true" />
       </div>
 

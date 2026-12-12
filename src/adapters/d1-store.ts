@@ -13,6 +13,7 @@ import {
   type StoredAction,
 } from "../domain/types";
 import type { MessageStore, PurgeResult } from "../ports";
+import { ackRawDeletes, pendingRawDeletes } from "./raw-deletes";
 
 export interface Row {
   id: string;
@@ -119,7 +120,8 @@ export async function softDeleteMessages(
     for (const r of (results[i]?.results ?? []) as { raw_key: string | null }[]) {
       if (r.raw_key) rawKeys.push(r.raw_key);
     }
-    affected += results[i + 1]?.meta.changes ?? 0;
+    // D1 的 meta.changes 包含触发器写入的行，只统计同一事务内命中的邮件。
+    affected += results[i]?.results.length ?? 0;
   }
   return { affected, rawKeys };
 }
@@ -194,25 +196,24 @@ export class D1MessageStore implements MessageStore {
     return row?.thread_id ?? null;
   }
 
-  async purgeBefore(cutoff: Date): Promise<PurgeResult> {
+  async purgeBefore(cutoff: Date, now = new Date()): Promise<PurgeResult> {
     const iso = cutoff.toISOString();
-    const nowIso = new Date().toISOString();
+    const nowIso = now.toISOString();
     // 过期的未标星收件（保留已发送 outbound 与标星邮件）
     const expiredInbound = `direction = 'inbound' AND is_starred = 0 AND deleted_at IS NULL
              AND received_at < ?`;
     // 超过保留期、且没有被任何草稿引用的上传附件
-    const orphanUploads = `created_at < ? AND NOT EXISTS (
-             SELECT 1 FROM drafts d, json_each(d.attachments_json) j
-             WHERE json_extract(j.value, '$.id') = uploaded_attachments.id)`;
-    const [, rawRes, inboundRes, , tombstoneRes, uploadRes] = await this.db.batch([
+    const orphanUploads = `created_at < ? AND id NOT IN (
+             SELECT json_extract(j.value, '$.id') FROM drafts d, json_each(d.attachments_json) j
+             WHERE json_extract(j.value, '$.id') IS NOT NULL)`;
+    const [, , inboundRes, , tombstoneRes, , rawRes] = await this.db.batch([
       bumpSyncSeq(this.db),
-      this.db
-        .prepare(`SELECT raw_key FROM messages WHERE ${expiredInbound} AND raw_key IS NOT NULL`)
-        .bind(iso),
       // 转为墓碑而不是物理删除，让同步客户端收到 deletedIds
       this.db
         .prepare(`UPDATE messages SET ${TOMBSTONE_SET_SQL} WHERE ${expiredInbound}`)
         .bind(nowIso, nowIso, iso),
+      // SQLite changes() 排除触发器写入的待删对象。
+      this.db.prepare("SELECT changes() AS n"),
       // 记录即将被物理删除的墓碑的最大 seq：afterSeq 早于它的客户端必须全量重同步
       this.db
         .prepare(
@@ -226,17 +227,23 @@ export class D1MessageStore implements MessageStore {
       this.db
         .prepare("DELETE FROM messages WHERE deleted_at IS NOT NULL AND deleted_at < ?")
         .bind(iso),
-      this.db.prepare(`SELECT r2_key FROM uploaded_attachments WHERE ${orphanUploads}`).bind(iso),
       this.db.prepare(`DELETE FROM uploaded_attachments WHERE ${orphanUploads}`).bind(iso),
+      pendingRawDeletes(this.db, ""),
     ]);
-    const rawKeys = [
-      ...((rawRes?.results ?? []) as { raw_key: string }[]).map((r) => r.raw_key),
-      ...((uploadRes?.results ?? []) as { r2_key: string }[]).map((r) => r.r2_key),
-    ];
+    const inbound = (inboundRes?.results[0] as { n: number } | undefined)?.n ?? 0;
     return {
-      purged: (inboundRes?.meta.changes ?? 0) + (tombstoneRes?.meta.changes ?? 0),
-      rawKeys,
+      purged: inbound + (tombstoneRes?.meta.changes ?? 0),
+      rawKeys: ((rawRes?.results ?? []) as { r2_key: string }[]).map((r) => r.r2_key),
     };
+  }
+
+  async pendingRawDeletes(after: string): Promise<string[]> {
+    const { results } = await pendingRawDeletes(this.db, after).all<{ r2_key: string }>();
+    return results.map((r) => r.r2_key);
+  }
+
+  ackRawDeletes(keys: readonly string[]): Promise<void> {
+    return ackRawDeletes(this.db, keys);
   }
 
   async purgeExpiredAux(now: Date): Promise<void> {

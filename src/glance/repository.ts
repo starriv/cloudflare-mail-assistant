@@ -1,5 +1,6 @@
-import { fromRow, type Row } from "../adapters/d1-store";
+import { bumpSyncSeq, fromRow, type Row, SYNC_SEQ_SQL } from "../adapters/d1-store";
 import type { MessageRecord } from "../domain/types";
+import { projectGlance } from "./projection";
 import type {
   GlanceReport,
   GlanceSourcePreview,
@@ -14,6 +15,19 @@ import type {
 
 const STATE_ID = "default";
 const CHUNK = 90;
+
+// 来自验证码、已删除或已隔离邮件的待办不能继续展示、回传给模型或被操作。
+const VISIBLE_TODO = `json_array_length(source_message_ids_json) > 0 AND NOT EXISTS (
+  SELECT 1 FROM json_each(source_message_ids_json) src
+  LEFT JOIN messages m ON m.id = src.value
+  WHERE m.id IS NULL OR m.deleted_at IS NOT NULL OR m.direction <> 'inbound'
+    OR m.action NOT IN ('forward','inbox') OR m.category = 'verification'
+)`;
+
+interface TodoUpdate {
+  todo: GlanceTodoRecord;
+  markedReadCount: number;
+}
 
 interface StateRow {
   id: string;
@@ -53,6 +67,8 @@ interface TodoRow {
 }
 
 export interface MarkRunningInput {
+  previousGeneration: number;
+  sourceSignature: string;
   windowHours: number;
   windowMaxMessages: number;
   windowStart: string;
@@ -64,7 +80,7 @@ export interface MarkRunningInput {
 
 export interface SaveReadyInput {
   generation: number;
-  force: boolean;
+  todos?: readonly GlanceTodoDraft[];
   windowHours: number;
   windowMaxMessages: number;
   windowStart: string;
@@ -87,12 +103,18 @@ export interface GlanceRepository {
     limit: number;
   }): Promise<MessageRecord[]>;
   getState(): Promise<GlanceStateRecord | null>;
+  current(now: Date): Promise<{ state: GlanceStateRecord | null; unread: number }>;
   markRunning(input: MarkRunningInput): Promise<number>;
   saveReady(input: SaveReadyInput): Promise<{ applied: boolean }>;
   saveError(input: { generation: number; error: string; updatedAt: string }): Promise<void>;
   listTodos(): Promise<GlanceTodoRecord[]>;
   mergeTodos(todos: readonly GlanceTodoDraft[], now: Date): Promise<void>;
-  patchTodo(id: string, status: GlanceTodoStatus, now: Date): Promise<GlanceTodoRecord | null>;
+  patchTodo(
+    id: string,
+    status: GlanceTodoStatus,
+    now: Date,
+    markRead?: boolean,
+  ): Promise<TodoUpdate | null>;
   getSourcePreviews(ids: readonly string[]): Promise<Record<string, GlanceSourcePreview>>;
   summary(opts: {
     enabled: boolean;
@@ -123,11 +145,16 @@ export class D1GlanceRepository implements GlanceRepository {
            AND is_read = 0
            AND action IN ('forward', 'inbox')
            AND (snoozed_until IS NULL OR snoozed_until <= ?)
-           AND received_at >= ?
+           AND received_at >= ? AND received_at <= ?
          ORDER BY received_at DESC, id DESC
          LIMIT ?`,
       )
-      .bind(opts.now.toISOString(), opts.windowStart.toISOString(), opts.limit)
+      .bind(
+        opts.now.toISOString(),
+        opts.windowStart.toISOString(),
+        opts.now.toISOString(),
+        opts.limit,
+      )
       .all<Row>();
     return results.map(fromRow);
   }
@@ -140,17 +167,32 @@ export class D1GlanceRepository implements GlanceRepository {
     return row ? mapStateRow(row) : null;
   }
 
+  async current(now: Date, defaults?: { windowHours: number; maxMessages: number }) {
+    const state = await this.getState();
+    if (!state && !defaults) return { state, unread: 0 };
+    const hours = state?.windowHours ?? defaults?.windowHours ?? 24;
+    const messages = await this.listWindowMessages({
+      now,
+      windowStart: new Date(now.getTime() - hours * 3600_000),
+      limit: state?.windowMaxMessages ?? defaults?.maxMessages ?? 50,
+    });
+    return { state: state ? projectGlance(state, messages, now) : null, unread: messages.length };
+  }
+
   async markRunning(input: MarkRunningInput): Promise<number> {
     const row = await this.db
       .prepare(
         `INSERT INTO ai_glance_state (
           id, status, window_hours, window_max_messages, window_start, window_end,
-          trigger_reason, trigger_message_id, generation, updated_at
-        ) VALUES (?, 'running', ?, ?, ?, ?, ?, ?, 1, ?)
+          trigger_reason, trigger_message_id, generation, updated_at, source_signature
+        ) VALUES (?, 'running', ?, ?, ?, ?, ?, ?, 1, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           status = 'running',
           generation = ai_glance_state.generation + 1,
+          source_signature = excluded.source_signature,
+          last_error = NULL,
           updated_at = excluded.updated_at
+        WHERE ai_glance_state.generation = ?
         RETURNING generation`,
       )
       .bind(
@@ -162,21 +204,17 @@ export class D1GlanceRepository implements GlanceRepository {
         input.triggerReason,
         input.triggerMessageId,
         input.updatedAt,
+        input.sourceSignature,
+        input.previousGeneration,
       )
       .first<{ generation: number }>();
-    return row?.generation ?? 1;
+    // 0 表示读取邮件期间已有另一轮刷新抢先开始，调用方需要重读邮件。
+    return row?.generation ?? 0;
   }
 
   async saveReady(input: SaveReadyInput): Promise<{ applied: boolean }> {
     const reportJson = JSON.stringify(input.report);
-    const guardSql = input.force
-      ? "generation = ?"
-      : "(generation = ? AND (latest_message_at IS NULL OR ? IS NULL OR latest_message_at <= ?))";
-    const guardBinds = input.force
-      ? [input.generation]
-      : [input.generation, input.latestMessageAt, input.latestMessageAt];
-
-    const res = await this.db
+    const update = this.db
       .prepare(
         `UPDATE ai_glance_state SET
           status = 'ready',
@@ -195,7 +233,7 @@ export class D1GlanceRepository implements GlanceRepository {
           last_error = NULL,
           updated_at = ?,
           last_succeeded_at = ?
-         WHERE id = ? AND ${guardSql}`,
+         WHERE id = ? AND generation = ? AND status = 'running'`,
       )
       .bind(
         input.windowHours,
@@ -213,10 +251,14 @@ export class D1GlanceRepository implements GlanceRepository {
         input.updatedAt,
         input.updatedAt,
         STATE_ID,
-        ...guardBinds,
-      )
-      .run();
-    return { applied: (res.meta.changes ?? 0) > 0 };
+        input.generation,
+      );
+    // 新邮件到达或用户手动刷新后，慢请求不能写入任何待办。所有写入在一个事务中。
+    const results = await this.db.batch([
+      ...this.todoStatements(input.todos ?? [], input.updatedAt, input.generation),
+      update,
+    ]);
+    return { applied: (results.at(-1)?.meta.changes ?? 0) > 0 };
   }
 
   async saveError(input: { generation: number; error: string; updatedAt: string }): Promise<void> {
@@ -224,7 +266,7 @@ export class D1GlanceRepository implements GlanceRepository {
       .prepare(
         `UPDATE ai_glance_state
          SET status = 'error', last_error = ?, updated_at = ?
-         WHERE id = ? AND generation = ?`,
+         WHERE id = ? AND generation = ? AND status = 'running'`,
       )
       .bind(input.error.slice(0, 300), input.updatedAt, STATE_ID, input.generation)
       .run();
@@ -234,12 +276,12 @@ export class D1GlanceRepository implements GlanceRepository {
     const [openRes, historyRes] = await this.db.batch([
       this.db.prepare(
         `SELECT * FROM ai_glance_todos
-         WHERE status = 'open'
+         WHERE status = 'open' AND ${VISIBLE_TODO}
          ORDER BY CASE priority WHEN 'high' THEN 0 ELSE 1 END ASC, last_seen_at DESC`,
       ),
       this.db.prepare(
         `SELECT * FROM ai_glance_todos
-         WHERE status IN ('done', 'dismissed')
+         WHERE status IN ('done', 'dismissed') AND ${VISIBLE_TODO}
          ORDER BY updated_at DESC
          LIMIT 50`,
       ),
@@ -250,67 +292,101 @@ export class D1GlanceRepository implements GlanceRepository {
   }
 
   async mergeTodos(todos: readonly GlanceTodoDraft[], now: Date): Promise<void> {
-    if (!todos.length) return;
-    const iso = now.toISOString();
-    const stmts: D1PreparedStatement[] = [];
-    for (const item of todos) {
-      const msgJson = JSON.stringify(item.sourceMessageIds);
-      const threadJson = JSON.stringify(item.sourceThreadIds);
-      stmts.push(
-        this.db
-          .prepare(
-            `INSERT INTO ai_glance_todos (
-              id, fingerprint, title, detail, priority, due_at, status,
-              source_message_ids_json, source_thread_ids_json,
-              first_seen_at, last_seen_at, completed_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, NULL, ?)
-            ON CONFLICT(fingerprint) DO UPDATE SET
-              title = CASE WHEN ai_glance_todos.status = 'open' THEN excluded.title ELSE ai_glance_todos.title END,
-              detail = CASE WHEN ai_glance_todos.status = 'open' THEN excluded.detail ELSE ai_glance_todos.detail END,
-              priority = CASE WHEN ai_glance_todos.status = 'open' THEN excluded.priority ELSE ai_glance_todos.priority END,
-              due_at = CASE WHEN ai_glance_todos.status = 'open' THEN excluded.due_at ELSE ai_glance_todos.due_at END,
-              source_message_ids_json = excluded.source_message_ids_json,
-              source_thread_ids_json = excluded.source_thread_ids_json,
-              last_seen_at = excluded.last_seen_at,
-              updated_at = excluded.updated_at`,
-          )
-          .bind(
-            this.newId(),
-            item.fingerprint,
-            item.title,
-            item.detail,
-            item.priority,
-            item.dueAt,
-            msgJson,
-            threadJson,
-            iso,
-            iso,
-            iso,
-          ),
-      );
-    }
-    for (let i = 0; i < stmts.length; i += CHUNK) {
-      await this.db.batch(stmts.slice(i, i + CHUNK));
-    }
+    if (todos.length) await this.db.batch(this.todoStatements(todos, now.toISOString()));
+  }
+
+  private todoStatements(todos: readonly GlanceTodoDraft[], iso: string, generation?: number) {
+    return todos.map((item) => {
+      const sourceIds = JSON.stringify(item.sourceMessageIds);
+      return this.db
+        .prepare(
+          `INSERT INTO ai_glance_todos (
+        id, fingerprint, title, detail, priority, due_at, status,
+        source_message_ids_json, source_thread_ids_json,
+        first_seen_at, last_seen_at, completed_at, updated_at
+      ) SELECT ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, NULL, ?
+        WHERE (? IS NULL OR EXISTS (SELECT 1 FROM ai_glance_state
+          WHERE id = ? AND generation = ? AND status = 'running'))
+        AND json_array_length(?) > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM ai_glance_todos t
+          WHERE t.fingerprint <> ? AND t.title = ?
+            AND json_array_length(t.source_message_ids_json) = json_array_length(?)
+            AND NOT EXISTS (
+              SELECT value FROM json_each(?)
+              EXCEPT SELECT value FROM json_each(t.source_message_ids_json)
+            )
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM json_each(?) src LEFT JOIN messages m ON m.id = src.value
+          WHERE m.id IS NULL OR m.category = 'verification' OR m.deleted_at IS NOT NULL
+            OR m.direction <> 'inbound' OR m.action NOT IN ('forward','inbox')
+        )
+      ON CONFLICT(fingerprint) DO UPDATE SET
+        title = excluded.title, detail = excluded.detail, priority = excluded.priority,
+        due_at = excluded.due_at, source_message_ids_json = excluded.source_message_ids_json,
+        source_thread_ids_json = excluded.source_thread_ids_json,
+        last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at
+      WHERE ai_glance_todos.status = 'open'`,
+        )
+        .bind(
+          this.newId(),
+          item.fingerprint,
+          item.title,
+          item.detail,
+          item.priority,
+          item.dueAt,
+          sourceIds,
+          JSON.stringify(item.sourceThreadIds),
+          iso,
+          iso,
+          iso,
+          generation ?? null,
+          STATE_ID,
+          generation ?? null,
+          sourceIds,
+          item.fingerprint,
+          item.title,
+          sourceIds,
+          sourceIds,
+          sourceIds,
+        );
+    });
   }
 
   async patchTodo(
     id: string,
     status: GlanceTodoStatus,
     now: Date,
-  ): Promise<GlanceTodoRecord | null> {
+    markRead = false,
+  ): Promise<TodoUpdate | null> {
     const iso = now.toISOString();
-    const completedAt = status === "done" || status === "dismissed" ? iso : null;
-    const row = await this.db
+    const completedAt = status === "open" ? null : iso;
+    const update = this.db
       .prepare(
         `UPDATE ai_glance_todos
-         SET status = ?, completed_at = ?, updated_at = ?
-         WHERE id = ?
-         RETURNING *`,
+       SET status = ?, completed_at = CASE WHEN status = ? THEN completed_at ELSE ? END, updated_at = ?
+       WHERE id = ? AND ${VISIBLE_TODO} RETURNING *`,
       )
-      .bind(status, completedAt, iso, id)
-      .first<TodoRow>();
-    return row ? mapTodoRow(row) : null;
+      .bind(status, status, completedAt, iso, id);
+    const statements = [update];
+    if (markRead) {
+      statements.push(
+        bumpSyncSeq(this.db),
+        this.db
+          .prepare(
+            `UPDATE messages SET is_read = 1, updated_at = ?, sync_seq = ${SYNC_SEQ_SQL}
+          WHERE is_read = 0 AND id IN (
+            SELECT src.value FROM ai_glance_todos t, json_each(t.source_message_ids_json) src
+            WHERE t.id = ? AND ${VISIBLE_TODO}
+          )`,
+          )
+          .bind(iso, id),
+      );
+    }
+    const [result, , marked] = await this.db.batch<TodoRow>(statements);
+    const row = result?.results[0];
+    return row ? { todo: mapTodoRow(row), markedReadCount: marked?.meta.changes ?? 0 } : null;
   }
 
   async getSourcePreviews(ids: readonly string[]): Promise<Record<string, GlanceSourcePreview>> {
@@ -357,42 +433,21 @@ export class D1GlanceRepository implements GlanceRepository {
     maxMessages: number;
     now: Date;
   }): Promise<GlanceSummary> {
-    const windowStartIso = new Date(opts.now.getTime() - opts.windowHours * 3600_000).toISOString();
-    const nowIso = opts.now.toISOString();
-
-    const [stateRow, unreadRow, todoRow] = await this.db.batch([
-      this.db.prepare("SELECT * FROM ai_glance_state WHERE id = ?").bind(STATE_ID),
+    const [{ state, unread }, todos] = await Promise.all([
+      this.current(opts.now, opts),
       this.db
         .prepare(
-          `SELECT count(*) AS n FROM (
-             SELECT id FROM messages
-             WHERE direction = 'inbound'
-               AND deleted_at IS NULL
-               AND archived_at IS NULL
-               AND is_read = 0
-               AND action IN ('forward', 'inbox')
-               AND (snoozed_until IS NULL OR snoozed_until <= ?)
-               AND received_at >= ?
-             ORDER BY received_at DESC, id DESC
-             LIMIT ?
-           )`,
+          `SELECT count(*) AS n FROM ai_glance_todos WHERE status = 'open' AND ${VISIBLE_TODO}`,
         )
-        .bind(nowIso, windowStartIso, opts.maxMessages),
-      this.db.prepare("SELECT count(*) AS n FROM ai_glance_todos WHERE status = 'open'"),
+        .first<{ n: number }>(),
     ]);
-
-    const rawState = (stateRow?.results?.[0] ?? null) as StateRow | null;
-    const state = rawState ? mapStateRow(rawState) : null;
-    const unreadInWindow = ((unreadRow?.results?.[0] as { n: number } | undefined)?.n ?? 0) | 0;
-    const openTodos = ((todoRow?.results?.[0] as { n: number } | undefined)?.n ?? 0) | 0;
-
     return {
       enabled: opts.enabled,
       status: state?.status ?? "idle",
       windowHours: state?.windowHours ?? opts.windowHours,
       windowMaxMessages: state?.windowMaxMessages ?? opts.maxMessages,
-      unreadInWindow,
-      openTodos,
+      unreadInWindow: unread,
+      openTodos: todos?.n ?? 0,
       importantCount: state?.report?.importantItems.length ?? 0,
       lastSucceededAt: state?.lastSucceededAt ?? null,
       updatedAt: state?.updatedAt ?? null,
@@ -404,7 +459,18 @@ export class D1GlanceRepository implements GlanceRepository {
     const res = await this.db
       .prepare(
         `DELETE FROM ai_glance_todos
-         WHERE status IN ('done', 'dismissed') AND updated_at < ?`,
+         WHERE updated_at < ?
+           AND (
+             status IN ('done', 'dismissed')
+             OR NOT EXISTS (
+               SELECT 1 FROM json_each(source_message_ids_json) src
+               JOIN messages m ON m.id = src.value
+               WHERE m.deleted_at IS NULL
+                 AND m.direction = 'inbound'
+                 AND m.action IN ('forward', 'inbox')
+                 AND m.category <> 'verification'
+             )
+           )`,
       )
       .bind(cutoff.toISOString())
       .run();

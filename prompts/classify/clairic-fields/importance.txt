@@ -1,0 +1,1 @@
+high=今天就该看；normal=有用但不急；low=可以不看{{#if hasGuidance}}。用户补充：{{guidance}}{{/if}}

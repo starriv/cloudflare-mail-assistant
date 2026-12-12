@@ -269,6 +269,7 @@ describe("loadPolicy", () => {
     store.fail = true;
     const q = await loadPolicy(store, testConfig(), silentLogger);
     expect(q.settings.retentionDays).toBe(30);
+    expect(q.settings.glanceEnabled).toBe(false);
   });
 
   it("设置叠加到基础配置上，地址等只读项不变", () => {

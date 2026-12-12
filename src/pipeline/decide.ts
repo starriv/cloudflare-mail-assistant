@@ -61,7 +61,12 @@ export function aiDecision(
   if (rules.forwardHighImportance && c.importance === "high") {
     return { action: "forward", source: "ai", reason: "重要度高" };
   }
-  if (c.needsFollowUp && c.category !== "promotion" && c.category !== "newsletter") {
+  if (
+    c.needsFollowUp &&
+    c.category !== "promotion" &&
+    c.category !== "newsletter" &&
+    c.category !== "verification"
+  ) {
     return { action: "forward", source: "ai", reason: "AI 判断需要本人跟进，动态放入重点" };
   }
   if (policy.action === "forward") {

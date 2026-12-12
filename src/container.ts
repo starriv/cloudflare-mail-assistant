@@ -28,6 +28,7 @@ import { createChannels } from "./notify/factory";
 import { TelegramApi } from "./notify/telegram/api";
 import type { EmailDeps } from "./pipeline/handle-email";
 import type { MaintenanceDeps } from "./pipeline/run-maintenance";
+import { DEFAULT_GLANCE_SETTINGS } from "./policy/defaults";
 import { applySettings, loadPolicy, resolve } from "./policy/policy";
 import type { Rules, Settings } from "./policy/schema";
 import type { Classifier, DocumentExtractor } from "./ports";
@@ -72,7 +73,9 @@ export async function createEmailDeps(env: Env, logger: Logger): Promise<EmailDe
 
 export async function createMaintenanceDeps(env: Env, logger: Logger): Promise<MaintenanceDeps> {
   const base = envConfig(env);
-  const settings = await resolve(new D1PolicyStore(env.DB), "settings", base, logger);
+  const settings = await resolve(new D1PolicyStore(env.DB), "settings", base, logger, {
+    strict: true,
+  });
   const config = applySettings(base, settings.data);
   const glanceRepo = new D1GlanceRepository(env.DB);
   return {
@@ -107,13 +110,6 @@ export function createGlanceServiceFromConfig(
   });
 }
 
-export async function createGlanceService(env: Env, logger: Logger): Promise<GlanceService> {
-  const base = envConfig(env);
-  const settings = await resolve(new D1PolicyStore(env.DB), "settings", base, logger);
-  const config = applySettings(base, settings.data);
-  return createGlanceServiceFromConfig(env, config, settings.data, logger);
-}
-
 let cachedVerifier: { key: string; verifier: CloudflareAccessVerifier } | null = null;
 
 function accessVerifier(teamDomain: string, aud: string): CloudflareAccessVerifier {
@@ -135,7 +131,7 @@ export function createDashboardDeps(
   const aud = str("ACCESS_AUD");
   const devEmail = str("DEV_ACCESS_EMAIL");
   const repo = new D1DashboardRepository(env.DB);
-  const raw = new R2RawReader(env.RAW_MAIL);
+  const raw = new R2RawReader(env.RAW_MAIL, env.DB);
   const now = () => new Date();
   return {
     access: devEmail
@@ -172,20 +168,24 @@ export async function createV1ApiDeps(
 
   const now = () => new Date();
   const newId = () => crypto.randomUUID();
-  const rawReader = new R2RawReader(env.RAW_MAIL);
+  const rawReader = new R2RawReader(env.RAW_MAIL, env.DB);
   const archive = new R2RawArchive(env.RAW_MAIL);
   const dashboardRepo = new D1DashboardRepository(env.DB);
 
   // 与邮件管线一致：env 为基线，叠加看板 Settings（发件名、模型、AI Gateway、保留天数、AI 速览配置）
   let base: Config | null = null;
-  let glanceConfig = { enabled: true, windowHours: 24, maxMessages: 50 };
+  let glanceConfig: { enabled: boolean; windowHours: number; maxMessages: number } = {
+    enabled: false,
+    windowHours: DEFAULT_GLANCE_SETTINGS.glanceWindowHours,
+    maxMessages: DEFAULT_GLANCE_SETTINGS.glanceMaxMessages,
+  };
   try {
     const envBase = envConfig(env);
     base = envBase;
     const settings = await resolve(new D1PolicyStore(env.DB), "settings", envBase, logger);
     base = applySettings(envBase, settings.data);
     glanceConfig = {
-      enabled: settings.data.glanceEnabled,
+      enabled: !settings.invalid && settings.data.glanceEnabled,
       windowHours: settings.data.glanceWindowHours,
       maxMessages: settings.data.glanceMaxMessages,
     };

@@ -1,0 +1,19 @@
+系统检测到的信号（可信）：
+- 鉴权：{{> mail-auth}}
+- 群发邮件: {{#if bulk}}是{{/if}}{{#if notBulk}}否{{/if}}
+- 发件人被用户设为信任: {{#if allowlisted}}是{{/if}}{{#if notAllowlisted}}否{{/if}}
+{{#if allowlistSpoofSuspected}}
+- 警告：发件地址被用户设为信任，但 DMARC 未通过，可能是伪造
+{{/if}}
+{{#if hasDetectedOtp}}
+- 解析器识别到验证码: {{detectedOtp}}
+{{/if}}
+
+<email>
+发件人: {{sender}}
+主题: {{subject}}
+日期: {{date}}
+附件: {{attachments}}
+
+{{content}}
+</email>

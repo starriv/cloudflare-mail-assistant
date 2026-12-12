@@ -13,6 +13,7 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { Tile } from "@/components/ui/tile";
 import { useToast } from "@/components/ui/toast";
 import { useDateFormat } from "@/lib/format";
+import { useCopy } from "@/lib/use-copy";
 
 const DEFAULT_APP_SCOPES: ApiScope[] = [
   "mail:read",
@@ -35,6 +36,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 export function ApiTokensCard() {
   const { t } = useTranslation();
   const toast = useToast();
+  const copy = useCopy();
   const fmt = useDateFormat();
   const formId = useId();
 
@@ -95,7 +97,7 @@ export function ApiTokensCard() {
       setPubKey("");
     } catch (err) {
       toast({
-        title: t("settings.tokens.actionFailed", {
+        title: t("common.actionFailed", {
           message: err instanceof Error ? err.message : String(err),
         }),
         status: "error",
@@ -113,7 +115,7 @@ export function ApiTokensCard() {
       toast({ title: t("settings.tokens.revokeSuccess"), status: "normal" });
     } catch (err) {
       toast({
-        title: t("settings.tokens.actionFailed", {
+        title: t("common.actionFailed", {
           message: err instanceof Error ? err.message : String(err),
         }),
         status: "error",
@@ -230,11 +232,7 @@ export function ApiTokensCard() {
               type="button"
               variant="secondary"
               size="sm"
-              onClick={() => {
-                void navigator.clipboard?.writeText(newlyCreated.token).then(() => {
-                  toast({ title: t("settings.tokens.copiedToken"), status: "normal" });
-                });
-              }}
+              onClick={() => void copy(newlyCreated.token, t("settings.tokens.copiedToken"))}
             >
               <Copy size={14} weight="bold" aria-hidden="true" />
               {t("common.copy")}
@@ -253,11 +251,9 @@ export function ApiTokensCard() {
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(createdPrivateKey).then(() => {
-                      toast({ title: t("settings.tokens.copiedPrivateKey"), status: "normal" });
-                    });
-                  }}
+                  onClick={() =>
+                    void copy(createdPrivateKey, t("settings.tokens.copiedPrivateKey"))
+                  }
                 >
                   <Copy size={14} weight="bold" aria-hidden="true" />
                   {t("common.copy")}

@@ -1,21 +1,13 @@
-import type {
-  DeleteMessagesResponse,
-  DetailDto,
-  MessagesResponse,
-} from "@server/dashboard/contract";
+import type { DetailDto, MessagesResponse } from "@server/dashboard/contract";
 import {
   infiniteQueryOptions,
   keepPreviousData,
   queryOptions,
   useInfiniteQuery,
-  useMutation,
   useQuery,
-  useQueryClient,
 } from "@tanstack/react-query";
 import type { Filters } from "@/lib/url-state";
 import { http } from "../core/http";
-import { policyKeys } from "./policy";
-import { statsKeys } from "./stats";
 
 export const messagesApi = {
   list: (filters: Filters, cursor: string | null, signal?: AbortSignal) =>
@@ -32,9 +24,6 @@ export const messagesApi = {
     }),
   detail: (id: string, signal?: AbortSignal) =>
     http.get<DetailDto>(`/messages/${encodeURIComponent(id)}`, { signal }),
-  deleteOne: (id: string) =>
-    http.delete<DeleteMessagesResponse>(`/messages/${encodeURIComponent(id)}`),
-  deleteMany: (ids: string[]) => http.post<DeleteMessagesResponse>("/messages/delete", { ids }),
   rawUrl: (id: string) => http.url(`/messages/${encodeURIComponent(id)}/raw`),
 };
 
@@ -73,21 +62,5 @@ export function useMessage(id: string) {
   return useQuery({
     ...messageQueries.detail(id),
     enabled: id !== "",
-  });
-}
-
-export function useDeleteMessages() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: string[]) =>
-      ids.length === 1 && ids[0] ? messagesApi.deleteOne(ids[0]) : messagesApi.deleteMany(ids),
-    onSuccess: (_res, ids) => {
-      for (const id of ids) {
-        client.removeQueries({ queryKey: messageKeys.detail(id) });
-      }
-      void client.invalidateQueries({ queryKey: messageKeys.lists() });
-      void client.invalidateQueries({ queryKey: statsKeys.all });
-      void client.invalidateQueries({ queryKey: policyKeys.rules() });
-    },
   });
 }

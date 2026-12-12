@@ -9,7 +9,19 @@ import type {
   GlanceTodoDraft,
 } from "./types";
 
-const RefSchema = z.union([z.string(), z.number()]);
+// 单条模型输出异常时，只跳过该条，保留其余有效结果。
+function validItems<T>(schema: z.ZodType<T>) {
+  return z
+    .array(z.unknown())
+    .catch([])
+    .transform((values) =>
+      values.flatMap((value) => {
+        const result = schema.safeParse(value);
+        return result.success ? [result.data] : [];
+      }),
+    );
+}
+const refs = validItems(z.union([z.string(), z.number()]));
 
 const RawImportantSchema = z.object({
   title: z.string().transform((s) => truncate(singleLine(s), 60)),
@@ -19,14 +31,14 @@ const RawImportantSchema = z.object({
     .string()
     .catch("需跟进")
     .transform((s) => truncate(singleLine(s), 20) || "需跟进"),
-  messageIds: z.array(RefSchema).catch([]),
+  messageIds: refs,
 });
 
 const RawNormalSchema = z.object({
   title: z.string().transform((s) => truncate(singleLine(s), 60)),
   summary: z.string().transform((s) => truncate(singleLine(s), 180)),
   category: z.enum(CATEGORIES).catch("notification"),
-  messageIds: z.array(RefSchema).catch([]),
+  messageIds: refs,
 });
 
 const RawLowGroupSchema = z.object({
@@ -36,7 +48,7 @@ const RawLowGroupSchema = z.object({
     .catch("")
     .transform((s) => truncate(singleLine(s), 30)),
   summary: z.string().transform((s) => truncate(singleLine(s), 180)),
-  messageIds: z.array(RefSchema).catch([]),
+  messageIds: refs,
 });
 
 const RawTodoSchema = z.object({
@@ -59,18 +71,18 @@ const RawTodoSchema = z.object({
       const cleaned = truncate(singleLine(v), 40);
       return cleaned && cleaned !== "null" && cleaned !== "无" ? cleaned : null;
     }),
-  messageIds: z.array(RefSchema).catch([]),
+  messageIds: refs,
 });
 
 export const GlanceAiOutputSchema = z.object({
   overview: z
     .string()
-    .transform((s) => truncate(singleLine(s).replace(/^[:：,\-—\s]+/, ""), 320))
+    .transform((s) => truncate(singleLine(s).replace(/^[：:，,。；;、.\-–—\s]+/, ""), 320))
     .pipe(z.string().min(1)),
-  importantItems: z.array(RawImportantSchema).catch([]),
-  normalItems: z.array(RawNormalSchema).catch([]),
-  lowPriorityGroups: z.array(RawLowGroupSchema).catch([]),
-  todos: z.array(RawTodoSchema).catch([]),
+  importantItems: validItems(RawImportantSchema),
+  normalItems: validItems(RawNormalSchema),
+  lowPriorityGroups: validItems(RawLowGroupSchema),
+  todos: validItems(RawTodoSchema),
 });
 
 export interface ExtractedGlanceOutput {
@@ -79,32 +91,18 @@ export interface ExtractedGlanceOutput {
 }
 
 const DEFAULT_GROUP_LABELS: Partial<Record<Category, string>> = {
+  verification: "验证码",
   promotion: "促销推广",
   newsletter: "新闻订阅",
   notification: "服务通知",
   transaction: "交易账单",
 };
 
-interface ResolvedImportant {
-  title: string;
-  summary: string;
-  urgency: "urgent" | "action" | "info";
-  tag: string;
-  messageIds: string[];
-}
-
-interface ResolvedNormal {
-  title: string;
-  summary: string;
-  category: Category;
-  messageIds: string[];
-}
-
-interface ResolvedLow {
-  category: Category;
-  label: string;
-  summary: string;
-  messageIds: string[];
+function isVerificationMessage(
+  id: string,
+  messagesById: ReadonlyMap<string, MessageRecord>,
+): boolean {
+  return messagesById.get(id)?.category === "verification";
 }
 
 export function extractGlanceOutput(
@@ -113,8 +111,14 @@ export function extractGlanceOutput(
   orderedMessages?: readonly MessageRecord[],
 ): ExtractedGlanceOutput {
   const parsed = parseRawGlanceJson(raw);
-  const validated = GlanceAiOutputSchema.parse(parsed);
+  return normalizeGlance(GlanceAiOutputSchema.parse(parsed), messagesById, orderedMessages);
+}
 
+export function normalizeGlance(
+  validated: z.output<typeof GlanceAiOutputSchema>,
+  messagesById: ReadonlyMap<string, MessageRecord>,
+  orderedMessages?: readonly MessageRecord[],
+): ExtractedGlanceOutput {
   const resolveIds = (refs: readonly (string | number)[]): string[] => {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -138,7 +142,7 @@ export function extractGlanceOutput(
           }
         }
       }
-      if (resolved && !seen.has(resolved)) {
+      if (resolved && messagesById.has(resolved) && !seen.has(resolved)) {
         seen.add(resolved);
         out.push(resolved);
       }
@@ -146,190 +150,184 @@ export function extractGlanceOutput(
     return out;
   };
 
-  // 先解析待办，供后续校验「重要待跟进」与「了解一下」是否一致
-  const seenFingerprints = new Set<string>();
+  const importantItems: GlanceImportantItem[] = [];
+  const normalItems: GlanceNormalItem[] = [];
+  const lowPriorityGroups: GlanceLowPriorityGroup[] = [];
   const todos: GlanceTodoDraft[] = [];
-  const todoMsgIds = new Set<string>();
-  const highTodoMsgIds = new Set<string>();
+  const claimed = new Set<string>();
+  const available = (ids: string[]) => ids.filter((id) => !claimed.has(id));
+  const verification = (id: string) => isVerificationMessage(id, messagesById);
 
-  for (let i = 0; i < validated.todos.length; i++) {
-    const t = validated.todos[i];
-    if (!t?.title) continue;
-    const sourceMessageIds = resolveIds(t.messageIds);
-    if (sourceMessageIds.length === 0) continue;
-    const sourceThreadIds = collectThreads(sourceMessageIds, messagesById);
-    const baseFp =
-      t.fingerprint ||
-      normalizeFingerprint(sourceThreadIds[0] ? `thread-${sourceThreadIds[0]}` : `todo-${i + 1}`);
-    let fp = baseFp;
-    if (seenFingerprints.has(fp)) {
-      fp = `${baseFp}-${i + 1}`;
+  // 混合条目里的标题和动作可能来自验证码，不能只删掉编号再沿用其文案。
+  const byFingerprint = new Map<string, GlanceTodoDraft>();
+  for (const t of validated.todos) {
+    const ids = resolveIds(t.messageIds);
+    if (!t.title || !ids.length || ids.some(verification)) continue;
+    const threads = collectThreads(ids, messagesById);
+    const fingerprint = t.fingerprint || normalizeFingerprint(`todo-${[...ids].sort()[0]}`);
+    const existing = byFingerprint.get(fingerprint);
+    if (existing) {
+      existing.sourceMessageIds = [...new Set([...existing.sourceMessageIds, ...ids])];
+      existing.sourceThreadIds = collectThreads(existing.sourceMessageIds, messagesById);
+      if (t.priority === "high") existing.priority = "high";
+      continue;
     }
-    seenFingerprints.add(fp);
-    for (const id of sourceMessageIds) {
-      todoMsgIds.add(id);
-      if (t.priority === "high") highTodoMsgIds.add(id);
-    }
-    todos.push({
-      fingerprint: fp,
+    const todo = {
+      fingerprint,
       title: t.title,
       detail: t.detail,
       priority: t.priority,
       dueAt: t.dueAt,
-      sourceMessageIds,
-      sourceThreadIds,
-    });
+      sourceMessageIds: ids,
+      sourceThreadIds: threads,
+    };
+    todos.push(todo);
+    byFingerprint.set(fingerprint, todo);
   }
 
-  const rawImportant: ResolvedImportant[] = [];
+  const todoIds = new Set(todos.flatMap((t) => t.sourceMessageIds));
+  const urgentIds = new Set(
+    todos.filter((t) => t.priority === "high").flatMap((t) => t.sourceMessageIds),
+  );
+  const addImportant = (
+    messageIds: string[],
+    fields: Pick<GlanceImportantItem, "title" | "summary" | "urgency" | "tag">,
+  ) => {
+    if (!messageIds.length) return;
+    for (const id of messageIds) claimed.add(id);
+    importantItems.push({
+      ...fields,
+      id: `imp-${importantItems.length + 1}`,
+      messageIds,
+      urgency: messageIds.some((id) => urgentIds.has(id)) ? "urgent" : fields.urgency,
+      threadIds: collectThreads(messageIds, messagesById),
+      senderSummary: summarizeSenders(messageIds, messagesById),
+      keyInfo: mergeKeyInfo(messageIds, messagesById),
+    });
+  };
   for (const item of validated.importantItems) {
-    if (!item.title || !item.summary) continue;
-    const messageIds = resolveIds(item.messageIds);
-    if (messageIds.length === 0) continue;
-    rawImportant.push({
+    const ids = resolveIds(item.messageIds);
+    if (ids.some(verification) || !item.title || !item.summary) {
+      for (const id of available(ids)) {
+        const m = messagesById.get(id);
+        if (!m || verification(id) || todoIds.has(id)) continue;
+        if (m.category === "action_required" || m.action === "forward") {
+          addImportant([id], { ...sourceText(m), urgency: "action", tag: "需跟进" });
+        }
+      }
+      continue;
+    }
+    addImportant(available(ids), item);
+  }
+  // 只提升确实需要处理的邮件。没有对应摘要时，待办本身也足以说明要做什么。
+  for (const item of validated.normalItems) {
+    const ids = resolveIds(item.messageIds);
+    if (
+      !item.title ||
+      !item.summary ||
+      ids.some(verification) ||
+      !ids.every((id) => todoIds.has(id))
+    )
+      continue;
+    const high = ids.some((id) => urgentIds.has(id));
+    addImportant(available(ids), {
       title: item.title,
       summary: item.summary,
-      urgency: item.urgency,
-      tag: item.tag,
-      messageIds,
+      urgency: high ? "urgent" : "action",
+      tag: high ? "需尽快处理" : "需跟进",
+    });
+  }
+  for (const t of todos) {
+    addImportant(available(t.sourceMessageIds), {
+      title: t.title,
+      summary: t.detail || t.title,
+      urgency: t.priority === "high" ? "urgent" : "action",
+      tag: "需跟进",
     });
   }
 
-  const rawNormal: ResolvedNormal[] = [];
+  const low = validated.lowPriorityGroups.filter((g) => g.summary);
+  const lowIds = new Set(low.flatMap((g) => resolveIds(g.messageIds)));
+  const preferLow = (id: string) => {
+    const m = messagesById.get(id);
+    return m?.action === "inbox" && (m.category === "promotion" || m.category === "newsletter");
+  };
   for (const item of validated.normalItems) {
     if (!item.title || !item.summary) continue;
-    const messageIds = resolveIds(item.messageIds);
-    if (messageIds.length === 0) continue;
-    rawNormal.push({
-      title: item.title,
-      summary: item.summary,
-      category: item.category,
+    const ids = resolveIds(item.messageIds);
+    if (ids.some(verification)) continue;
+    const messageIds = available(ids).filter((id) => !(lowIds.has(id) && preferLow(id)));
+    if (!messageIds.length) continue;
+    for (const id of messageIds) claimed.add(id);
+    normalItems.push({
+      ...item,
+      id: `norm-${normalItems.length + 1}`,
       messageIds,
+      senderSummary: summarizeSenders(messageIds, messagesById),
+      keyInfo: mergeKeyInfo(messageIds, messagesById),
     });
   }
-
-  const rawLow: ResolvedLow[] = [];
-  for (const g of validated.lowPriorityGroups) {
-    if (!g.summary) continue;
-    const messageIds = resolveIds(g.messageIds);
-    if (messageIds.length === 0) continue;
-    rawLow.push({
-      category: g.category,
-      label: g.label || DEFAULT_GROUP_LABELS[g.category] || g.category,
-      summary: g.summary,
-      messageIds,
-    });
-  }
-
-  // 一致性纠偏：关联了 high 待办，或关联待办且为系统重点/需处理邮件的条目，自动归入 importantItems
-  const promotedImportant: ResolvedImportant[] = [];
-  const unpromotedNormal: ResolvedNormal[] = [];
-  for (const item of rawNormal) {
-    const hasHigh = item.messageIds.some((id) => highTodoMsgIds.has(id));
-    const hasFocusOrActionTodo = item.messageIds.some((id) => {
-      if (!todoMsgIds.has(id)) return false;
-      const msg = messagesById.get(id);
-      return msg?.action === "forward" || msg?.category === "action_required";
-    });
-    if (hasHigh || hasFocusOrActionTodo) {
-      promotedImportant.push({
-        title: item.title,
-        summary: item.summary,
-        urgency: hasHigh ? "urgent" : "action",
-        tag: hasHigh ? "需尽快处理" : "需跟进",
-        messageIds: item.messageIds,
-      });
+  function addLow(category: Category, label: string, summary: string, ids: string[]) {
+    const messageIds = available(ids);
+    if (!messageIds.length) return;
+    for (const id of messageIds) claimed.add(id);
+    const group = lowPriorityGroups.find((g) => g.category === category);
+    if (group) {
+      group.messageIds.push(...messageIds);
+      group.count = group.messageIds.length;
+      if (summary !== group.summary)
+        group.summary = truncate([group.summary, summary].join(" "), 180);
     } else {
-      unpromotedNormal.push(item);
-    }
-  }
-
-  const combinedImportant = [...rawImportant, ...promotedImportant];
-  const claimedImportantIds = new Set<string>(combinedImportant.flatMap((x) => x.messageIds));
-
-  // 三层互斥：去掉已归入 importantItems 的邮件，再解决 normalItems 与 lowPriorityGroups 的重叠
-  const dedupedNormalStage = unpromotedNormal
-    .map((item) => ({
-      ...item,
-      messageIds: item.messageIds.filter((id) => !claimedImportantIds.has(id)),
-    }))
-    .filter((item) => item.messageIds.length > 0);
-
-  const dedupedLowStage = rawLow
-    .map((g) => ({
-      ...g,
-      messageIds: g.messageIds.filter((id) => !claimedImportantIds.has(id)),
-    }))
-    .filter((g) => g.messageIds.length > 0);
-
-  const normalIdSet = new Set(dedupedNormalStage.flatMap((item) => item.messageIds));
-  const moveToLowIds = new Set<string>();
-  const keepInNormalIds = new Set<string>();
-
-  for (const g of dedupedLowStage) {
-    for (const id of g.messageIds) {
-      if (!normalIdSet.has(id)) continue;
-      const msg = messagesById.get(id);
-      if (
-        msg?.action === "inbox" &&
-        (msg.category === "promotion" || msg.category === "newsletter")
-      ) {
-        moveToLowIds.add(id);
-      } else {
-        keepInNormalIds.add(id);
-      }
-    }
-  }
-
-  const importantItems: GlanceImportantItem[] = combinedImportant.map((item, i) => ({
-    id: `imp-${i + 1}`,
-    title: item.title,
-    summary: item.summary,
-    urgency: item.urgency,
-    tag: item.tag,
-    messageIds: item.messageIds,
-    threadIds: collectThreads(item.messageIds, messagesById),
-    senderSummary: summarizeSenders(item.messageIds, messagesById),
-    keyInfo: mergeKeyInfo(item.messageIds, messagesById),
-  }));
-
-  const normalItems: GlanceNormalItem[] = dedupedNormalStage
-    .map((item) => ({
-      ...item,
-      messageIds: item.messageIds.filter((id) => !moveToLowIds.has(id)),
-    }))
-    .filter((item) => item.messageIds.length > 0)
-    .map((item, i) => ({
-      id: `norm-${i + 1}`,
-      title: item.title,
-      summary: item.summary,
-      category: item.category,
-      messageIds: item.messageIds,
-      senderSummary: summarizeSenders(item.messageIds, messagesById),
-      keyInfo: mergeKeyInfo(item.messageIds, messagesById),
-    }));
-
-  const lowPriorityGroups: GlanceLowPriorityGroup[] = dedupedLowStage
-    .map((g) => {
-      const messageIds = g.messageIds.filter((id) => !keepInNormalIds.has(id));
-      return {
-        category: g.category,
-        label: g.label,
+      lowPriorityGroups.push({
+        category,
+        label: label || DEFAULT_GROUP_LABELS[category] || category,
         count: messageIds.length,
-        summary: g.summary,
+        summary,
         messageIds,
-      };
-    })
-    .filter((g) => g.messageIds.length > 0);
+      });
+    }
+  }
+  for (const g of low) {
+    const ids = resolveIds(g.messageIds);
+    if (g.category !== "verification" && !ids.some(verification))
+      addLow(g.category, g.label, g.summary, ids);
+  }
+  addLow(
+    "verification",
+    "验证码",
+    "一次性登录验证码或临时代码，无需跟进。",
+    [...messagesById.keys()].filter(verification),
+  );
 
+  // 模型漏列或输出空摘要时保留原邮件入口，避免把尚未阅读的邮件误报为零。
+  for (const [id, m] of messagesById) {
+    if (claimed.has(id)) continue;
+    const fields = sourceText(m);
+    if (m.category === "action_required" || m.action === "forward") {
+      addImportant([id], { ...fields, urgency: "action", tag: "需跟进" });
+    } else if (preferLow(id) && m.category) {
+      addLow(m.category, "", fields.summary, [id]);
+    } else {
+      normalItems.push({
+        ...fields,
+        id: `norm-${normalItems.length + 1}`,
+        category: m.category ?? "notification",
+        messageIds: [id],
+        senderSummary: summarizeSenders([id], messagesById),
+        keyInfo: m.keyInfo,
+      });
+    }
+  }
   return {
-    report: {
-      overview: validated.overview,
-      importantItems,
-      normalItems,
-      lowPriorityGroups,
-    },
+    report: { overview: validated.overview, importantItems, normalItems, lowPriorityGroups },
     todos,
+  };
+}
+
+export function sourceText(m: MessageRecord) {
+  return {
+    title: truncate(singleLine(m.subject) || "(无主题)", 60),
+    summary: truncate(singleLine(m.summary || m.snippet || m.subject || m.fromAddress), 180),
   };
 }
 

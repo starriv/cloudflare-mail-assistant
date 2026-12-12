@@ -5,15 +5,17 @@
 
 <existing_todos>
 {{#each existingTodos}}
-- fp={{fingerprint}} | status={{status}} | title={{title}} | refs={{refs}}
+- fp={{fingerprint}} | status={{status}} | title={{title}} | refs={{#each refs}}{{#if separator}},{{/if}}#{{index}}{{/each}}
 {{/each}}
 </existing_todos>
 
 <unread_emails>
 {{#each messages}}
-[#{{index}}] thread={{threadRef}} | action={{action}} | category={{category}} | importance={{importance}} | time={{receivedAt}}
-发件人：{{sender}} | 主题：{{subject}}
-内容：{{content}} | 关键信息：{{keyInfoText}}
+[#{{index}}] thread=T{{threadRef}} | action={{action}} | category={{category}} | importance={{importance}} | time={{receivedAt}}
+{{#if showContent}}
+发件人：{{sender}} | 主题：{{#if noSubject}}(无主题){{/if}}{{subject}}
+内容：{{#if noContent}}无{{/if}}{{content}} | 关键信息：{{keyInfoText}}
+{{/if}}
 ---
 {{/each}}
 </unread_emails>

@@ -1,0 +1,1 @@
+{{#if both}}{{width}}x{{height}}{{/if}}{{#if widthOnly}}宽{{width}}{{/if}}{{#if heightOnly}}高{{height}}{{/if}}{{#if neither}}未声明{{/if}}

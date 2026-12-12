@@ -10,6 +10,8 @@ import type {
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { http } from "../core/http";
+import { glanceKeys } from "./glance-keys";
+import { statsKeys } from "./stats";
 
 export const policyApi = {
   settings: (signal?: AbortSignal) => http.get<SettingsResponse>("/settings", { signal }),
@@ -62,7 +64,13 @@ export function useSavePolicy(kind: PolicyKind) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: SaveRequest) => policyApi.save(kind, body),
-    onSuccess: () => client.invalidateQueries({ queryKey: policyKeys.detail(kind) }),
+    onSuccess: () => {
+      if (kind === "settings") {
+        void client.invalidateQueries({ queryKey: glanceKeys.all });
+        void client.invalidateQueries({ queryKey: statsKeys.all });
+      }
+      return client.invalidateQueries({ queryKey: policyKeys.detail(kind) });
+    },
   });
 }
 

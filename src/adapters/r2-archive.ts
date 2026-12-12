@@ -1,4 +1,5 @@
 import type { RawArchive } from "../ports";
+import { ackRawDeletes } from "./raw-deletes";
 
 export class R2RawArchive implements RawArchive {
   constructor(private readonly bucket: R2Bucket) {}
@@ -12,7 +13,10 @@ export class R2RawArchive implements RawArchive {
 }
 
 export class R2RawReader {
-  constructor(private readonly bucket: R2Bucket) {}
+  constructor(
+    private readonly bucket: R2Bucket,
+    private readonly db?: D1Database,
+  ) {}
 
   async get(key: string): Promise<ReadableStream | null> {
     const obj = await this.bucket.get(key);
@@ -29,5 +33,6 @@ export class R2RawReader {
   async delete(keys: string[]): Promise<void> {
     if (!keys.length) return;
     await this.bucket.delete(keys);
+    if (this.db) await ackRawDeletes(this.db, keys);
   }
 }

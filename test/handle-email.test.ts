@@ -220,3 +220,49 @@ describe("handleEmail", () => {
     expect(seenBody).toContain("Urgent phishing link inside rich HTML body");
   });
 });
+
+it("分拣器即使返回自带处理记录的错误验证码结果，也关闭跟进标记", async () => {
+  const deps = makeDeps({
+    classifier: new FakeClassifier(
+      classification({
+        category: "verification",
+        needsFollowUp: true,
+        trace: { resolvedBy: "custom", escalation: null, steps: [] },
+      }),
+    ),
+  });
+  const outcome = await handleEmail(new FakeInbound(eml()), deps);
+  expect(outcome.classification?.needsFollowUp).toBe(false);
+  expect(outcome.decision.action).toBe("forward");
+  expect(outcome.saved).toBe(true);
+});
+
+it("转发成功后记录和通知故障独立处理，未落库邮件不提供失效的详情地址", async () => {
+  const store = new MemoryStore();
+  store.fail = true;
+  const ids: (string | null)[] = [];
+  const deps = makeDeps({
+    store,
+    classifier: new FakeClassifier(classification({ importance: "high" })),
+    channels: [
+      {
+        name: "faulty",
+        accepts() {
+          throw new Error("bad configuration");
+        },
+        async send() {},
+      },
+      {
+        name: "second",
+        accepts: () => true,
+        async send(notice) {
+          ids.push(notice.id);
+        },
+      },
+    ],
+  });
+  const outcome = await handleEmail(new FakeInbound(eml()), deps);
+  expect(outcome.saved).toBe(false);
+  expect(ids).toEqual([null]);
+  expect(deps.mailer.sent).toHaveLength(1);
+});

@@ -1,6 +1,6 @@
 import type { Config } from "../config";
 import type { Logger } from "../lib/logger";
-import type { MessageStore } from "../ports";
+import { type MessageStore, RAW_DELETE_LIMIT } from "../ports";
 
 export interface MaintenanceDeps {
   config: Pick<Config, "retentionDays">;
@@ -21,19 +21,24 @@ export interface MaintenanceResult {
 export async function runMaintenance(deps: MaintenanceDeps): Promise<MaintenanceResult> {
   const now = deps.now();
   const cutoff = new Date(now.getTime() - deps.config.retentionDays * 86_400_000);
-  const { purged, rawKeys } = await deps.store.purgeBefore(cutoff);
-
-  if (rawKeys.length && deps.rawStorage) {
-    // R2 单次 delete 最多 1000 个键；失败只记日志，残留对象下次也不会再被引用
-    for (let i = 0; i < rawKeys.length; i += 1000) {
-      await deps.rawStorage.delete(rawKeys.slice(i, i + 1000)).catch((err: unknown) => {
-        deps.logger.error("raw_purge_failed", { count: rawKeys.length, error: String(err) });
-      });
+  const { purged, rawKeys } = await deps.store.purgeBefore(cutoff, now);
+  if (deps.rawStorage) {
+    // 一批失败后继续处理后面的对象。失败的键保留在数据库，下一次清理会重试。
+    let page = rawKeys;
+    while (page.length) {
+      for (let i = 0; i < page.length; i += RAW_DELETE_LIMIT) {
+        const keys = page.slice(i, i + RAW_DELETE_LIMIT);
+        try {
+          await deps.rawStorage.delete(keys);
+          await deps.store.ackRawDeletes?.(keys);
+        } catch (err) {
+          deps.logger.error("raw_purge_failed", { count: keys.length, error: String(err) });
+        }
+      }
+      const last = page.at(-1);
+      if (!last || page.length < RAW_DELETE_LIMIT || !deps.store.pendingRawDeletes) break;
+      page = await deps.store.pendingRawDeletes(last);
     }
-  }
-
-  if (deps.store.purgeExpiredAux) {
-    await deps.store.purgeExpiredAux(now);
   }
 
   const purgedTodos = deps.purgeGlanceTodosBefore
@@ -43,6 +48,7 @@ export async function runMaintenance(deps: MaintenanceDeps): Promise<Maintenance
       })
     : 0;
 
+  await deps.store.purgeExpiredAux?.(now);
   deps.logger.info("maintenance_done", { purged, purgedTodos });
   return { purged, purgedTodos };
 }

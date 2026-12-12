@@ -16,6 +16,7 @@ import { Tile } from "@/components/ui/tile";
 import { useToast } from "@/components/ui/toast";
 import { categoryHue } from "@/lib/labels";
 import type { Hue } from "@/lib/tokens";
+import { useCopy } from "@/lib/use-copy";
 
 const URGENCY_HUE: Record<GlanceUrgency, Hue> = {
   urgent: "coral",
@@ -29,7 +30,6 @@ export interface GlanceReportListProps {
   lowExpanded: boolean;
   onLowExpandedChange: (expanded: boolean) => void;
   onOpenMessage: (id: string) => void;
-  onMessagesChanged?: () => void;
 }
 
 export function GlanceReportList({
@@ -38,7 +38,6 @@ export function GlanceReportList({
   lowExpanded,
   onLowExpandedChange,
   onOpenMessage,
-  onMessagesChanged,
 }: GlanceReportListProps) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -49,21 +48,19 @@ export function GlanceReportList({
   );
   const lowTotalCount = report.lowPriorityGroups.reduce((sum, g) => sum + g.count, 0);
 
+  const copy = useCopy();
   function copyKeyInfo(label: string, value: string) {
-    void navigator.clipboard?.writeText(value).then(() => {
-      toast({ title: t("mailbox.copiedValue", { label, value }), status: "normal" });
-    });
+    void copy(value, t("mailbox.copiedValue", { label }));
   }
 
   async function batchOp(ids: string[], op: "mark_read" | "archive") {
-    if (!ids.length) return;
+    if (!ids.length || batch.isPending) return;
     try {
       const res = await batch.mutateAsync({ ids, op });
       toast({ title: t("mailbox.batchDone", { count: res.affected }), status: "normal" });
-      onMessagesChanged?.();
     } catch (err) {
       toast({
-        title: t("glance.actionFailed", {
+        title: t("common.actionFailed", {
           message: err instanceof Error ? err.message : String(err),
         }),
         status: "error",
@@ -79,7 +76,13 @@ export function GlanceReportList({
     <div className="flex flex-col gap-4">
       {/* 1. 需要跟进 */}
       {report.importantItems.length > 0 && (
-        <Tile id="glance-section-important" size="f" tone="white" className="flex flex-col gap-3.5">
+        <Tile
+          tabIndex={-1}
+          id="glance-section-important"
+          size="f"
+          tone="white"
+          className="flex flex-col gap-3.5"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <WarningCircle
@@ -120,7 +123,11 @@ export function GlanceReportList({
                   )}
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <HueTag hue={URGENCY_HUE[item.urgency]} size="sm">
+                    <HueTag
+                      hue={URGENCY_HUE[item.urgency]}
+                      size="sm"
+                      className="max-w-full whitespace-normal"
+                    >
                       {item.tag}
                     </HueTag>
                     {singleId ? (
@@ -218,7 +225,13 @@ export function GlanceReportList({
 
       {/* 2. 了解一下 */}
       {report.normalItems.length > 0 && (
-        <Tile id="glance-section-normal" size="f" tone="white" className="flex flex-col gap-3.5">
+        <Tile
+          tabIndex={-1}
+          id="glance-section-normal"
+          size="f"
+          tone="white"
+          className="flex flex-col gap-3.5"
+        >
           <div className="flex items-center justify-between gap-2">
             <h2 className="m-0 font-glaze-display text-[16px] font-extrabold text-glaze-ink">
               {t("glance.sections.normal")}
@@ -233,7 +246,9 @@ export function GlanceReportList({
               const validIds = item.messageIds.filter((id) => Boolean(sources[id]));
               const singleId = validIds.length === 1 ? validIds[0] : undefined;
               const chips = [
+                [t("messages.detail.otp"), item.keyInfo.verificationCode],
                 [t("messages.detail.amount"), item.keyInfo.amount],
+                [t("messages.detail.deadline"), item.keyInfo.deadline],
                 [t("messages.detail.tracking"), item.keyInfo.trackingNumber],
               ].filter((c): c is [string, string] => Boolean(c[1]));
 
@@ -304,6 +319,7 @@ export function GlanceReportList({
       {/* 3. 可略过（默认收起成一行条，展开后显示各分组） */}
       {report.lowPriorityGroups.length > 0 && (
         <Tile
+          tabIndex={-1}
           id="glance-section-low"
           size="f"
           tone="white"
@@ -368,11 +384,15 @@ export function GlanceReportList({
                 const validIds = group.messageIds.filter((id) => Boolean(sources[id]));
                 return (
                   <div
-                    key={`${group.category}-${group.label}`}
+                    key={group.messageIds.join(",")}
                     className="flex flex-col gap-2 rounded-inner bg-glaze-soft px-4 py-3"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <HueTag hue={categoryHue(group.category)} size="sm">
+                      <HueTag
+                        hue={categoryHue(group.category)}
+                        size="sm"
+                        className="max-w-full whitespace-normal"
+                      >
                         {group.label}
                       </HueTag>
                       <span className="text-[12px] font-semibold text-glaze-muted">

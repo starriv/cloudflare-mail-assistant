@@ -22,7 +22,7 @@ Read https://raw.githubusercontent.com/starriv/cloudflare-mail-assistant/main/DE
 
 ## Agent Deployment Playbook (Instructions for LLM / Coding Agents)
 
-You are deploying **Cloudflare Mail Assistant** (`https://github.com/starriv/cloudflare-mail-assistant`), a serverless AI triage, extraction, digest, and multi-channel notification layer for **Cloudflare Email Routing** built natively on **Cloudflare Workers**.
+You are deploying **Cloudflare Mail Assistant** (`https://github.com/starriv/cloudflare-mail-assistant`), a serverless AI triage, extraction, AI Glance, and multi-channel notification layer for **Cloudflare Email Routing** built natively on **Cloudflare Workers**.
 
 Follow the phases below **in order**. Do **not** invent placeholder emails when deploying to a real user account, and never commit the user's real email addresses, domains, `database_id`, `TELEGRAM_CHAT_ID`, or `ACCESS_AUD` back to a public Git branch.
 
@@ -33,8 +33,8 @@ Follow the phases below **in order**. Do **not** invent placeholder emails when 
 Before running commands, keep these hard codebase invariants in mind:
 
 - **Worker Entrypoint**: `src/index.ts` exports three handlers:
-  - `email(message, env, ctx)`: Receives inbound emails from Cloudflare Email Routing, checks SPF/DKIM/DMARC & sender rules, archives raw `.eml` to R2 (`RAW_MAIL`), runs two-tier Workers AI classification/extraction (`@cf/cloudflare/clairic` + `@cf/meta/llama-3.3-70b-instruct-fp8-fast`), stores metadata/summaries in D1 (`DB`, **never** raw email bodies), and either delivers an instant summary card (`MAILER` + optional Telegram push), queues for the morning digest, or quarantines. Any unexpected failure falls back to `message.forward(DESTINATION_ADDRESS)` so mail is never lost.
-  - `scheduled(controller, env, ctx)`: Triggered daily (`0 0 * * *` UTC by default) to send a categorized digest email and clean up expired metadata/digest entries according to `RETENTION_DAYS`.
+  - `email(message, env, ctx)`: Receives inbound emails from Cloudflare Email Routing, checks SPF/DKIM/DMARC & sender rules, archives raw `.eml` to R2 (`RAW_MAIL`), runs two-tier Workers AI classification/extraction (`@cf/cloudflare/clairic` + `@cf/meta/llama-3.3-70b-instruct-fp8-fast`), stores metadata/summaries in D1 (`DB`, **never** raw email bodies), and either delivers an instant summary card (`MAILER` + optional Telegram push), keeps routine messages in the inbox, or quarantines suspicious mail. AI Glance can summarize recent unread mail and extract tasks in the background or on demand. Parsing and classification failures fall back to `message.forward(DESTINATION_ADDRESS)`.
+  - `scheduled(controller, env, ctx)`: Triggered daily (`0 0 * * *` UTC by default) to remove expired incoming mail, orphaned uploads and old completed or dismissed tasks according to the retention setting. Failed R2 deletions are retried on the next run.
   - `fetch(request, env, ctx)`:
     - `GET /health` → public health check returning `{"ok":true}`.
     - `/api/v1/*` → External AI-native Mailbox App API, protected strictly by device-bound `Bearer` tokens + `MAIL-SIG-V1` P-256 ECDSA request signing (do **not** place `/api/v1*` behind Cloudflare Access edge redirects).
@@ -74,13 +74,13 @@ npx wrangler whoami
 
 Ask the user for the following parameters in a single concise message before editing config files:
 
-| Parameter                             | Required | Example                                       | Purpose & Constraints                                                                                                                                                                                                                           |
-| :------------------------------------ | :------: | :-------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DESTINATION_ADDRESS`                 | **Yes**  | `alice@gmail.com`                             | Personal inbox that receives instant AI summaries, morning digests, and fallback forwards. **Must** be added & verified under **Cloudflare Email Routing → Destination addresses**.                                                             |
-| `SENDER_ADDRESS`                      | **Yes**  | `assistant@yourdomain.com`                    | Outbound From address for AI summary cards and morning digests. **Must** belong to the domain where Cloudflare Email Routing is enabled.                                                                                                        |
-| `TIMEZONE`                            | Optional | `Asia/Shanghai`                               | IANA timezone used for date formatting and digest windows (default: `Asia/Shanghai`). Also confirm if they want the cron schedule (`triggers.crons`, default `"0 0 * * *"` = 08:00 `Asia/Shanghai`) adjusted to ~08:00 in their local timezone. |
-| **Web Dashboard (Cloudflare Access)** | Optional | `https://myteam.cloudflareaccess.com` + `AUD` | Ask if they want to enable `/dashboard` now or skip for later. Leaving `ACCESS_TEAM_DOMAIN` & `ACCESS_AUD` empty is completely safe (Worker works normally; `/dashboard` returns `503` until configured).                                       |
-| **Telegram Push**                     | Optional | Bot Token + Chat ID                           | Ask if they want instant Telegram notifications now or later. Token is stored as a Worker Secret (`TELEGRAM_BOT_TOKEN`), never in `wrangler.jsonc`.                                                                                             |
+| Parameter                             | Required | Example                                       | Purpose & Constraints                                                                                                                                                                                     |
+| :------------------------------------ | :------: | :-------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DESTINATION_ADDRESS`                 | **Yes**  | `alice@gmail.com`                             | Personal inbox that receives instant AI summaries and fallback forwards. **Must** be added & verified under **Cloudflare Email Routing → Destination addresses**.                                         |
+| `SENDER_ADDRESS`                      | **Yes**  | `assistant@yourdomain.com`                    | Outbound From address for AI summary cards and replies. **Must** belong to the domain where Cloudflare Email Routing is enabled.                                                                          |
+| `TIMEZONE`                            | Optional | `Asia/Shanghai`                               | IANA timezone for dates and statistics. Daily cleanup runs at 00:00 UTC by default.                                                                                                                       |
+| **Web Dashboard (Cloudflare Access)** | Optional | `https://myteam.cloudflareaccess.com` + `AUD` | Ask if they want to enable `/dashboard` now or skip for later. Leaving `ACCESS_TEAM_DOMAIN` & `ACCESS_AUD` empty is completely safe (Worker works normally; `/dashboard` returns `503` until configured). |
+| **Telegram Push**                     | Optional | Bot Token + Chat ID                           | Ask if they want instant Telegram notifications now or later. Token is stored as a Worker Secret (`TELEGRAM_BOT_TOKEN`), never in `wrangler.jsonc`.                                                       |
 
 ---
 
@@ -128,7 +128,7 @@ npx wrangler r2 bucket lifecycle remove mail-assistant-raw --name expire-raw
 
 #### Step 4.4: Populate `vars` (and Optional Secrets) in `wrangler.local.jsonc`
 
-1. Update `DESTINATION_ADDRESS`, `SENDER_ADDRESS`, `TIMEZONE` (and `triggers.crons` if local morning isn't `00:00` UTC).
+1. Update `DESTINATION_ADDRESS`, `SENDER_ADDRESS`, `TIMEZONE`.
 2. _(Optional)_ If the user provided **Telegram** credentials:
 
    ```bash
@@ -137,9 +137,11 @@ npx wrangler r2 bucket lifecycle remove mail-assistant-raw --name expire-raw
 
    If they already know their `TELEGRAM_CHAT_ID`, set it in `vars.TELEGRAM_CHAT_ID`; otherwise they can discover it via one click in the Web Dashboard **Settings → Find Chat ID** after deployment.
 3. _(Optional)_ If the user provided **Cloudflare Access** details (or wants a custom domain route):
-   - Set `DASHBOARD_URL` (e.g. `https://mail.yourdomain.com/dashboard` or `https://mail-assistant.<subdomain>.workers.dev/dashboard`), `ACCESS_TEAM_DOMAIN`, and `ACCESS_AUD` in `wrangler.local.jsonc`.
+   - Set `DASHBOARD_URL` (e.g. `https://mail.yourdomain.com/dashboard` or `https://cloudflare-mail.<subdomain>.workers.dev/dashboard`), `ACCESS_TEAM_DOMAIN`, and `ACCESS_AUD` in `wrangler.local.jsonc`.
 
 #### Step 4.5: Validate, Migrate Remote D1 & Deploy Worker
+
+For upgrades, check that the Worker name is `cloudflare-mail` and the D1 and R2 bindings point to the existing data. Apply all migrations including `0003_maintenance.sql` before switching traffic. For CI, check `AUTO_MIGRATE_D1` or apply the migrations separately.
 
 Run the full local verification suite and deploy using `deploy:local` (which applies `migrations/` to remote `DB` and builds `web/` into `public/dashboard` before uploading the Worker):
 
@@ -154,7 +156,7 @@ npm run deploy:local
 
 #### Step 5.1: Automated Smoke Test
 
-Verify the deployed Worker URL (`https://mail-assistant.<subdomain>.workers.dev` or custom domain):
+Verify the deployed Worker URL (`https://cloudflare-mail.<subdomain>.workers.dev` or custom domain):
 
 ```bash
 curl -fsS https://<DEPLOYED_WORKER_DOMAIN>/health
@@ -170,7 +172,7 @@ Cloudflare requires domain email routing rules and destination verification to b
 2. **Bind Email Routing Rule to Worker**:
    Go to **Email → Email Routing → Routing rules**:
    - Either edit **Catch-all address** (`*@yourdomain.com`) or create a **Custom address** (e.g. `contact@yourdomain.com`),
-   - Set **Action** to **Send to a Worker**, and select **`mail-assistant`**, then save/enable.
+   - Set **Action** to **Send to a Worker**, and select **`cloudflare-mail`**, then save/enable.
 
 #### Step 5.3: Optional Setup Reference (If Requested Later)
 
@@ -188,10 +190,10 @@ Cloudflare requires domain email routing rules and destination verification to b
 
 ### 6. Troubleshooting Reference for Agents
 
-| Symptom / Error                                                   | Root Cause                                                                | Resolution                                                                                                                                            |
-| :---------------------------------------------------------------- | :------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Invalid environment configuration` in Worker logs                | `DESTINATION_ADDRESS` or `SENDER_ADDRESS` is empty or not a valid email   | Fix `vars` in `wrangler.local.jsonc` and run `npm run deploy:local`.                                                                                  |
-| `destination address is not verified` when sending summary/digest | `DESTINATION_ADDRESS` has not clicked Cloudflare's verification email     | Have user verify `DESTINATION_ADDRESS` under **Email Routing → Destination addresses**. (Inbound mail still safely falls back or archives in R2.)     |
-| `/dashboard` returns `503 Service Unavailable`                    | `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty                             | Expected fail-closed behavior until Cloudflare Access is configured (see Step 5.3).                                                                   |
-| `/dashboard` returns `401` / `403`                                | Request did not pass through Cloudflare Access or `ACCESS_AUD` mismatches | Ensure the Cloudflare Access Self-Hosted App covers `/dashboard` (which includes `/dashboard/api/*`), and verify `ACCESS_TEAM_DOMAIN` + `ACCESS_AUD`. |
-| `git status` shows personal emails/IDs modified                   | Edited tracked `wrangler.jsonc` instead of `wrangler.local.jsonc`         | Move changes to `wrangler.local.jsonc` (`*.local.*` is gitignored) and run `git checkout -- wrangler.jsonc`.                                          |
+| Symptom / Error                                              | Root Cause                                                                | Resolution                                                                                                                                            |
+| :----------------------------------------------------------- | :------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Invalid environment configuration` in Worker logs           | `DESTINATION_ADDRESS` or `SENDER_ADDRESS` is empty or not a valid email   | Fix `vars` in `wrangler.local.jsonc` and run `npm run deploy:local`.                                                                                  |
+| `destination address is not verified` when sending a summary | `DESTINATION_ADDRESS` has not clicked Cloudflare's verification email     | Have user verify `DESTINATION_ADDRESS` under **Email Routing → Destination addresses**. (Inbound mail still safely falls back or archives in R2.)     |
+| `/dashboard` returns `503 Service Unavailable`               | `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty                             | Expected fail-closed behavior until Cloudflare Access is configured (see Step 5.3).                                                                   |
+| `/dashboard` returns `401` / `403`                           | Request did not pass through Cloudflare Access or `ACCESS_AUD` mismatches | Ensure the Cloudflare Access Self-Hosted App covers `/dashboard` (which includes `/dashboard/api/*`), and verify `ACCESS_TEAM_DOMAIN` + `ACCESS_AUD`. |
+| `git status` shows personal emails/IDs modified              | Edited tracked `wrangler.jsonc` instead of `wrangler.local.jsonc`         | Move changes to `wrangler.local.jsonc` (`*.local.*` is gitignored) and run `git checkout -- wrangler.jsonc`.                                          |

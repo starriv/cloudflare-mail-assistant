@@ -1,0 +1,1 @@
+只输出严格 JSON：{"subject": "...", "textBody": "..."}，不要输出多余说明或 Markdown 代码块。

@@ -1,8 +1,10 @@
-import { ArrowsClockwise, CheckCircle, GearSix, Sparkle } from "@phosphor-icons/react";
+import { ArrowsClockwise, CheckCircle, GearSix } from "@phosphor-icons/react";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useCallback, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useGlance, useRefreshGlance } from "@/api";
+import { glanceKeys, useGlance, useRefreshGlance } from "@/api";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control";
@@ -25,6 +27,8 @@ export function GlancePage() {
   const toast = useToast();
   const glance = useGlance();
   const refresh = useRefreshGlance();
+  const client = useQueryClient();
+  const refreshing = useIsMutating({ mutationKey: glanceKeys.refresh() }) > 0;
   const { openCompose } = useCompose();
 
   const [selectedMessageId, setSelectedMessageId] = useState("");
@@ -33,7 +37,8 @@ export function GlancePage() {
   const [lowExpanded, setLowExpanded] = useState(false);
 
   const data = glance.data;
-  const effectiveHours = pendingHours ?? data?.state.windowHours ?? data?.config.windowHours ?? 24;
+  const effectiveHours = pendingHours ?? data?.state.windowHours ?? 24;
+  const isRunning = data?.state.status === "running" || refreshing;
 
   const rangeOptions: SegmentedOption<string>[] = useMemo(() => {
     const hoursSet = new Set([24, 72, 168, effectiveHours]);
@@ -44,13 +49,14 @@ export function GlancePage() {
   }, [data?.config.windowHours, effectiveHours, t]);
 
   const handleRefresh = useCallback(
-    async (hoursOverride?: number) => {
-      if (hoursOverride !== undefined) setPendingHours(hoursOverride);
+    async (windowHours: number) => {
+      if (isRunning || client.isMutating({ mutationKey: glanceKeys.refresh() })) return;
+      setPendingHours(windowHours);
       try {
-        await refresh.mutateAsync(
-          hoursOverride !== undefined ? { windowHours: hoursOverride } : {},
-        );
-        toast({ title: t("glance.refreshedToast"), status: "normal" });
+        const result = await refresh.mutateAsync({ windowHours });
+        if (result.state.status === "ready" && result.state.windowHours === windowHours) {
+          toast({ title: t("glance.refreshedToast"), status: "normal" });
+        }
       } catch (err) {
         toast({
           title: t("glance.refreshFailed", {
@@ -62,45 +68,43 @@ export function GlancePage() {
         setPendingHours(null);
       }
     },
-    [refresh, t, toast],
+    [client, isRunning, refresh, t, toast],
   );
 
   const jumpSection = useCallback((section: "important" | "normal" | "low") => {
-    setMobileTab("report");
-    if (section === "low") setLowExpanded(true);
-    requestAnimationFrame(() => {
-      document.getElementById(`glance-section-${section}`)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+    // 从待办切回速览时，先让目标在移动端可见，再转移键盘焦点。
+    flushSync(() => {
+      setMobileTab("report");
+      if (section === "low") setLowExpanded(true);
     });
+    const target = document.getElementById(`glance-section-${section}`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
   }, []);
 
   if (glance.isPending) {
     return (
       <Tile size="f" tone="white" className="items-center justify-center py-14">
-        <p className="m-0 text-[14px] text-glaze-subtle">{t("glance.loading")}</p>
+        <p aria-live="polite" className="m-0 text-[14px] text-glaze-subtle">
+          {t("glance.loading")}
+        </p>
       </Tile>
     );
   }
 
-  if (glance.isError) {
-    return (
-      <AlertBannerCard
-        tone="coral"
-        title={t("glance.loadFailed")}
-        description={glance.error.message}
-        actionLabel={t("common.retry")}
-        onAction={() => glance.refetch()}
-      />
-    );
-  }
-
-  if (!data) return null;
+  const loadError = glance.isError && (
+    <AlertBannerCard
+      tone="coral"
+      title={t("glance.loadFailed")}
+      description={glance.error.message}
+      actionLabel={t("common.retry")}
+      onAction={() => void glance.refetch({ cancelRefetch: false })}
+    />
+  );
+  if (!data) return loadError;
 
   const { state, todos, sources } = data;
   const openTodos = todos.filter((item) => item.status === "open").length;
-  const isRunning = state.status === "running" || refresh.isPending;
   const hasReportSections = Boolean(
     state.report &&
       (state.report.importantItems.length > 0 ||
@@ -113,24 +117,27 @@ export function GlancePage() {
     { value: "todos", label: `${t("glance.mobileTodosTab")} (${openTodos})` },
   ];
 
-  const allClearCard = (
-    <Tile size="f" tone="white" className="items-center gap-2.5 py-16 text-center">
-      <CheckCircle size={28} weight="duotone" className="text-glaze-ok-fg" aria-hidden="true" />
-      <p className="m-0 text-[14.5px] font-semibold text-glaze-ink">
-        {t("glance.allClearTitle", { range: formatGlanceRange(state.windowHours, t) })}
-      </p>
-    </Tile>
+  const reportList = state.report && hasReportSections && (
+    <GlanceReportList
+      report={state.report}
+      sources={sources}
+      lowExpanded={lowExpanded}
+      onLowExpandedChange={setLowExpanded}
+      onOpenMessage={setSelectedMessageId}
+    />
   );
+  const todoPanel = todos.length > 0 && (
+    <GlanceTodoPanel todos={todos} onOpenMessage={setSelectedMessageId} />
+  );
+  const idle = !state.report && !isRunning && state.status === "idle";
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* 顶部极简控制条 */}
+    <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
+      {loadError}
       <div className="flex flex-wrap items-center justify-between gap-3 px-0.5">
         <div
-          className={cn(
-            "max-w-full overflow-x-auto pb-0.5",
-            isRunning && "pointer-events-none opacity-60",
-          )}
+          inert={isRunning}
+          className={cn("max-w-full overflow-x-auto pb-0.5", isRunning && "opacity-60")}
         >
           <SegmentedControl
             ariaLabel={t("glance.windowSelectAria")}
@@ -156,6 +163,7 @@ export function GlancePage() {
             type="button"
             variant="secondary"
             size="sm"
+            aria-live="polite"
             disabled={isRunning}
             onClick={() => void handleRefresh(effectiveHours)}
           >
@@ -165,7 +173,11 @@ export function GlancePage() {
               aria-hidden="true"
               className={cn(isRunning && "animate-spin")}
             />
-            {isRunning ? t("glance.refreshingBtn") : t("glance.refreshBtn")}
+            {isRunning
+              ? t("glance.refreshingBtn")
+              : idle
+                ? t("glance.runNowBtn")
+                : t("glance.refreshBtn")}
           </Button>
 
           <Button
@@ -181,92 +193,89 @@ export function GlancePage() {
         </div>
       </div>
 
-      {state.status === "error" && state.lastError && (
+      {!loadError && !isRunning && state.status === "error" && (
         <AlertBannerCard
           tone="coral"
           title={t("glance.errorBannerTitle")}
-          description={state.lastError}
+          description={state.lastError || t("common.unknownError")}
           actionLabel={t("common.retry")}
           onAction={() => void handleRefresh(effectiveHours)}
         />
       )}
 
-      {!state.report ? (
-        <Tile size="f" tone="white" className="items-center gap-3.5 py-16 text-center">
-          <Sparkle
-            size={28}
-            weight="duotone"
-            className="text-glaze-active-icon"
-            aria-hidden="true"
-          />
-          <h2 className="m-0 font-glaze-display text-[17px] font-extrabold text-glaze-ink">
-            {t("glance.emptyTitle")}
-          </h2>
-          <Button
-            type="button"
-            variant="primary"
-            disabled={isRunning}
-            onClick={() => void handleRefresh(effectiveHours)}
-          >
-            <Sparkle size={15} weight="bold" aria-hidden="true" />
-            {t("glance.runNowBtn")}
-          </Button>
-        </Tile>
-      ) : (
+      {state.report && state.sourceCount > 0 && (
+        <GlanceSummaryBanner report={state.report} onJumpSection={jumpSection} />
+      )}
+
+      {reportList && todoPanel ? (
         <>
-          {state.sourceCount > 0 && (
-            <GlanceSummaryBanner report={state.report} onJumpSection={jumpSection} />
-          )}
-
-          {state.sourceCount === 0 && todos.length === 0 ? (
-            allClearCard
-          ) : state.sourceCount > 0 && !hasReportSections ? (
-            todos.length > 0 ? (
-              <GlanceTodoPanel todos={todos} onOpenMessage={setSelectedMessageId} />
-            ) : null
-          ) : (
-            <>
-              <div className="lg:hidden">
-                <SegmentedControl
-                  ariaLabel={t("glance.mobileSwitchAria")}
-                  size="sm"
-                  value={mobileTab}
-                  options={mobileTabs}
-                  onValueChange={setMobileTab}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
-                <div className={cn(mobileTab !== "report" && "max-lg:hidden")}>
-                  {state.sourceCount === 0 ? (
-                    allClearCard
-                  ) : (
-                    <GlanceReportList
-                      report={state.report}
-                      sources={sources}
-                      lowExpanded={lowExpanded}
-                      onLowExpandedChange={setLowExpanded}
-                      onOpenMessage={setSelectedMessageId}
-                      onMessagesChanged={() => void glance.refetch()}
-                    />
-                  )}
-                </div>
-
-                <div className={cn(mobileTab !== "todos" && "max-lg:hidden")}>
-                  <GlanceTodoPanel todos={todos} onOpenMessage={setSelectedMessageId} />
-                </div>
-              </div>
-            </>
-          )}
+          <div className="lg:hidden">
+            <SegmentedControl
+              ariaLabel={t("glance.mobileSwitchAria")}
+              size="sm"
+              value={mobileTab}
+              options={mobileTabs}
+              onValueChange={setMobileTab}
+            />
+          </div>
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
+            <div className={cn(mobileTab !== "report" && "max-lg:hidden")}>{reportList}</div>
+            <div className={cn("lg:sticky lg:top-4", mobileTab !== "todos" && "max-lg:hidden")}>
+              {todoPanel}
+            </div>
+          </div>
         </>
+      ) : (
+        reportList ||
+        todoPanel ||
+        (!loadError &&
+          (isRunning ? (
+            <Tile size="f" tone="white" className="items-center gap-2.5 py-16 text-center">
+              <ArrowsClockwise
+                size={24}
+                weight="bold"
+                className="animate-spin text-glaze-muted"
+                aria-hidden="true"
+              />
+              <p aria-live="polite" className="m-0 text-[14px] text-glaze-subtle">
+                {t("glance.runningTitle")}
+              </p>
+            </Tile>
+          ) : idle ? (
+            <Tile size="f" tone="white" className="items-center gap-3 py-16 text-center">
+              <p className="m-0 text-[14.5px] font-semibold text-glaze-ink">
+                {t("glance.idleTitle")}
+              </p>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => void handleRefresh(effectiveHours)}
+              >
+                {t("glance.runNowBtn")}
+              </Button>
+            </Tile>
+          ) : (
+            state.status === "ready" &&
+            state.sourceCount === 0 && (
+              <Tile size="f" tone="white" className="items-center gap-2.5 py-16 text-center">
+                <CheckCircle
+                  size={28}
+                  weight="duotone"
+                  className="text-glaze-ok-fg"
+                  aria-hidden="true"
+                />
+                <p className="m-0 text-[14.5px] font-semibold text-glaze-ink">
+                  {t("glance.allClearTitle", { range: formatGlanceRange(state.windowHours, t) })}
+                </p>
+              </Tile>
+            )
+          )))
       )}
 
       <MessageDetail
         id={selectedMessageId}
-        onClose={() => {
-          setSelectedMessageId("");
-          void glance.refetch();
-        }}
+        onClose={() => setSelectedMessageId("")}
         onSelectMessage={setSelectedMessageId}
         onOpenCompose={openCompose}
       />

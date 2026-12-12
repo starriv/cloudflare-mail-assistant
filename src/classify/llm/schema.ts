@@ -55,6 +55,7 @@ export const ClassificationSchema = z
   .transform(
     (c): Classification => ({
       ...c,
+      needsFollowUp: c.category === "verification" ? false : c.needsFollowUp,
       keyInfo: Object.fromEntries(
         Object.entries(c.keyInfo).filter(([, v]) => v !== undefined),
       ) as Classification["keyInfo"],

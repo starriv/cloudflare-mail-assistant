@@ -16,25 +16,36 @@ export function GlanceSummaryBanner({ report, onJumpSection }: GlanceSummaryBann
   const lowCount = report.lowPriorityGroups.reduce((sum, g) => sum + g.count, 0);
   const hasPills = importantCount > 0 || normalCount > 0 || lowCount > 0;
 
+  const overview = report.overview.trim();
+  if (!overview && !hasPills) return null;
+
   return (
     <section
       aria-label={t("glance.overviewTitle")}
       className="flex flex-col gap-3 rounded-tile bg-(--glaze-periwinkle-50) px-5 py-4"
     >
-      <div className="flex items-start gap-2.5">
-        <Sparkle
-          size={16}
-          weight="fill"
-          className="mt-1 shrink-0 text-(--glaze-periwinkle-700)"
-          aria-hidden="true"
-        />
-        <p className="m-0 text-[14.5px] leading-relaxed font-medium text-(--glaze-periwinkle-900)">
-          {report.overview}
-        </p>
-      </div>
+      {overview && (
+        <div className="flex items-start gap-2.5">
+          <Sparkle
+            size={16}
+            weight="fill"
+            className="mt-1 shrink-0 text-(--glaze-periwinkle-700)"
+            aria-hidden="true"
+          />
+          <p className="m-0 text-[14.5px] leading-relaxed font-medium text-(--glaze-periwinkle-900)">
+            {overview}
+          </p>
+        </div>
+      )}
 
       {hasPills && (
-        <div className="flex flex-wrap items-center gap-2 pl-6.5">
+        <div
+          className={
+            overview
+              ? "flex flex-wrap items-center gap-2 pl-6.5"
+              : "flex flex-wrap items-center gap-2"
+          }
+        >
           {importantCount > 0 && (
             <button
               type="button"

@@ -89,7 +89,7 @@ export function SenderRules({ rules, hits, errors, onChange }: SenderRulesProps)
 
                   <div className="w-[144px] shrink-0">
                     <Select
-                      ariaLabel={`${label}: match`}
+                      ariaLabel={`${label} · ${t("rules.matchLabel")}`}
                       value={r.match}
                       options={matchOptions}
                       size="sm"
@@ -100,7 +100,7 @@ export function SenderRules({ rules, hits, errors, onChange }: SenderRulesProps)
 
                   <div className="flex min-w-[170px] flex-1 basis-[180px] flex-col gap-1">
                     <Input
-                      aria-label={`${label}: value`}
+                      aria-label={`${label} · ${placeholders[r.match]}`}
                       value={r.value}
                       placeholder={placeholders[r.match]}
                       spellCheck={false}
@@ -118,7 +118,7 @@ export function SenderRules({ rules, hits, errors, onChange }: SenderRulesProps)
 
                   <div className="flex w-[156px] shrink-0 flex-col gap-1 max-sm:w-full">
                     <Select
-                      ariaLabel={`${label}: action`}
+                      ariaLabel={`${label} · ${t("rules.colAction")}`}
                       value={r.action}
                       options={actionOptions}
                       size="sm"
@@ -133,7 +133,7 @@ export function SenderRules({ rules, hits, errors, onChange }: SenderRulesProps)
                   </div>
 
                   <Input
-                    aria-label={`${label}: note`}
+                    aria-label={`${label} · ${t("rules.notePlaceholder")}`}
                     value={r.note}
                     maxLength={100}
                     placeholder={t("rules.notePlaceholder")}

@@ -24,8 +24,8 @@ export async function broadcast(
 ): Promise<ChannelResult[]> {
   const results: ChannelResult[] = [];
   for (const ch of channels) {
-    if (!ch.accepts(notice)) continue;
     try {
+      if (!ch.accepts(notice)) continue;
       await ch.send(notice);
       logger.info("notice_sent", { channel: ch.name, kind: notice.kind });
       results.push({ channel: ch.name, ok: true });

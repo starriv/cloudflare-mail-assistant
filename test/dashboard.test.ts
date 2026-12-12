@@ -465,7 +465,7 @@ describe("LocalDevAccessVerifier", () => {
 
   it("线上域名即使误配了也不放行", async () => {
     expect(
-      await dev.verify(new Request("https://mail-assistant.myteam.workers.dev/dashboard/")),
+      await dev.verify(new Request("https://cloudflare-mail.myteam.workers.dev/dashboard/")),
     ).toBeNull();
     expect(await dev.verify(new Request("https://localhost.evil.example/dashboard/"))).toBeNull();
   });

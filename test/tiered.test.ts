@@ -139,6 +139,31 @@ describe("TieredClassifier", () => {
     const t = new TieredClassifier(extractor(new Error("a")), reviewer(new Error("b")), policy);
     await expect(t.classify(input)).rejects.toThrow("b");
   });
+
+  it("仅提取层成功或仅复核层成功时，验证码都不需要跟进", async () => {
+    const otp = { category: "verification", needsFollowUp: true, confidence: 0.99 } as const;
+    const llm = reviewer({ category: "personal" });
+    const direct = await new TieredClassifier(extractor(otp), llm, policy).classify(input);
+    expect(llm.calls).toBe(0);
+    expect(direct.needsFollowUp).toBe(false);
+    const fallback = await new TieredClassifier(
+      extractor(new Error("down")),
+      reviewer(otp),
+      policy,
+    ).classify(input);
+    expect(fallback.needsFollowUp).toBe(false);
+  });
+
+  it("复核确定为 verification 时强制关闭 needsFollowUp", async () => {
+    const t = new TieredClassifier(
+      extractor({ category: "notification", confidence: 0.4, needsFollowUp: true }),
+      reviewer({ category: "verification", needsFollowUp: true }),
+      policy,
+    );
+    const c = await t.classify(input);
+    expect(c.category).toBe("verification");
+    expect(c.needsFollowUp).toBe(false);
+  });
 });
 
 describe("createClassifier", () => {

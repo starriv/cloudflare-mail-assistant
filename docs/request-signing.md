@@ -31,6 +31,16 @@
   - Web：`crypto.subtle.exportKey("raw", publicKey)`
 - **绑定接口**：管理面 `POST /dashboard/api/tokens`（通过 Cloudflare Access 保护），或由持有 `admin` 权限的已签名令牌调用 `POST /api/v1/tokens`，请求体必填 `devicePublicKey`。
 
+### AI 速览权限
+
+| 请求                             | 令牌所需权限                |
+| -------------------------------- | --------------------------- |
+| `GET /api/v1/glance`             | `mail:read`                 |
+| `POST /api/v1/glance/refresh`    | `mail:read` 和 `mail:write` |
+| `PATCH /api/v1/glance/todos/:id` | `mail:read` 和 `mail:write` |
+
+刷新和更新待办会返回邮件内容或来源信息，因此需要同时具备读写权限。`admin` 令牌可以访问以上接口。关闭收到新邮件时的自动更新后，仍可手动刷新。
+
 ---
 
 ## 3. 请求头与规范字符串

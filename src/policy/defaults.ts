@@ -41,6 +41,12 @@ export type EnvDefaults = Pick<
   | "escalationConfidence"
 >;
 
+export const DEFAULT_GLANCE_SETTINGS = {
+  glanceEnabled: true,
+  glanceWindowHours: 24,
+  glanceMaxMessages: 50,
+} as const;
+
 export function defaultSettings(env: EnvDefaults): Settings {
   return {
     senderName: env.sender.name,
@@ -55,9 +61,7 @@ export function defaultSettings(env: EnvDefaults): Settings {
     retentionDays: env.retentionDays,
     telegramSummaries: false,
     telegramQuiet: true,
-    glanceEnabled: true,
-    glanceWindowHours: 24,
-    glanceMaxMessages: 50,
+    ...DEFAULT_GLANCE_SETTINGS,
   };
 }
 

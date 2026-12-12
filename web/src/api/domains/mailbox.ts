@@ -19,7 +19,8 @@ import type {
 import type { SenderRule } from "@server/policy/schema";
 import {
   infiniteQueryOptions,
-  keepPreviousData,
+  mutationOptions,
+  type QueryClient,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -27,7 +28,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { http } from "../core/http";
-import { glanceKeys } from "./glance";
+import { glanceKeys } from "./glance-keys";
 import { messageKeys } from "./messages";
 import { policyKeys } from "./policy";
 import { statsKeys } from "./stats";
@@ -188,8 +189,19 @@ export const mailboxApi = {
     },
   ) => http.patch<V1MessageDetailDto>(`/mailbox/messages/${encodeURIComponent(id)}`, patch),
 
-  batch: (ids: string[], op: BatchOp) =>
-    http.post<{ affected: number }>("/mailbox/messages/batch", { ids, op }),
+  async batch(ids: string[], op: BatchOp) {
+    // 搜索结果可跨页全选，接口每次最多接收 100 个 ID。
+    const unique = [...new Set(ids)];
+    let affected = 0;
+    for (let start = 0; start < unique.length; start += 100) {
+      const result = await http.post<{ affected: number }>("/mailbox/messages/batch", {
+        ids: unique.slice(start, start + 100),
+        op,
+      });
+      affected += result.affected;
+    }
+    return { affected };
+  },
 
   feedback: ({ id, ...body }: FeedbackInput) =>
     http.post<FeedbackResponse>(`/mailbox/messages/${encodeURIComponent(id)}/feedback`, body),
@@ -264,7 +276,6 @@ export function useMailboxMessages(filters: MailboxListParams, enabled = true) {
       queryFn: ({ pageParam, signal }) => mailboxApi.list(filters, pageParam, signal),
       initialPageParam: null as string | null,
       getNextPageParam: (last) => last.nextCursor,
-      placeholderData: keepPreviousData,
     }),
     enabled,
   });
@@ -287,7 +298,6 @@ export function useMessageBody(id: string, remoteImages: RemoteImagesMode, enabl
     enabled: id !== "" && enabled,
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -299,13 +309,13 @@ export function useThread(threadId: string, enabled = true) {
   });
 }
 
-function invalidateMailboxState(client: ReturnType<typeof useQueryClient>) {
+function invalidateMailboxState(client: QueryClient) {
   void client.invalidateQueries({ queryKey: mailboxKeys.lists() });
   void client.invalidateQueries({ queryKey: mailboxKeys.counts() });
   void client.invalidateQueries({ queryKey: mailboxKeys.threads() });
   void client.invalidateQueries({ queryKey: messageKeys.lists() });
   void client.invalidateQueries({ queryKey: statsKeys.all });
-  void client.invalidateQueries({ queryKey: glanceKeys.all });
+  return client.invalidateQueries({ queryKey: glanceKeys.all });
 }
 
 export function usePatchMessage() {
@@ -320,19 +330,27 @@ export function usePatchMessage() {
   });
 }
 
-export function useBatchMessages() {
-  const client = useQueryClient();
-  return useMutation({
+export function batchMessageOptions(client: QueryClient) {
+  return mutationOptions({
     mutationFn: ({ ids, op }: { ids: string[]; op: BatchOp }) => mailboxApi.batch(ids, op),
-    onSuccess: (_res, { ids, op }) => {
+    onSettled: (_res, _error, { ids, op }) => {
       if (op === "delete") {
-        for (const id of ids) client.removeQueries({ queryKey: mailboxKeys.detail(id) });
+        void client.invalidateQueries({ queryKey: policyKeys.rules() });
+        for (const id of ids) {
+          client.removeQueries({ queryKey: mailboxKeys.detail(id) });
+          client.removeQueries({ queryKey: [...mailboxKeys.bodies(), id] });
+          client.removeQueries({ queryKey: messageKeys.detail(id) });
+        }
       } else {
         void client.invalidateQueries({ queryKey: mailboxKeys.details() });
       }
-      invalidateMailboxState(client);
+      return invalidateMailboxState(client);
     },
   });
+}
+
+export function useBatchMessages() {
+  return useMutation(batchMessageOptions(useQueryClient()));
 }
 
 export function useMessageFeedback() {

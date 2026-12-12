@@ -23,7 +23,7 @@ export interface ViewState {
 
 export type Filters = Omit<ViewState, "id">;
 
-const isRange = (v: string | null): v is RangeKey => v !== null && v in RANGE_DAYS;
+const isRange = (v: string | null): v is RangeKey => v !== null && Object.hasOwn(RANGE_DAYS, v);
 const oneOf = <T extends string>(list: readonly T[], v: string | null): T | "" =>
   v !== null && (list as readonly string[]).includes(v) ? (v as T) : "";
 

@@ -1,150 +1,117 @@
 export type TemplateScalar = string | number | boolean;
-export type TemplateRecord = Record<string, TemplateScalar>;
+export interface TemplateRecord {
+  readonly [name: string]: TemplateValue;
+}
 export type TemplateValue = TemplateScalar | readonly TemplateRecord[];
 
 export class PromptTemplateError extends Error {
   override name = "PromptTemplateError";
 }
 
-const PARTIAL_RE = /\{\{>\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
-const EACH_OPEN_RE = /\{\{#each\s+([a-zA-Z0-9_.-]+)\s*\}\}/g;
-const EACH_CLOSE_TAG = "{{/each}}";
+const PARTIAL_RE = /\{\{\s*>\s*([\w.-]+)\s*\}\}/g;
+// 只有单独占一行的控制标签才移除整行，行内标签两侧的换行原样保留。
+const STANDALONE_RE = /^[ \t]*(\{\{[ \t]*[#/][^{}\r\n]*\}\})[ \t]*(?:\r?\n|$)/gm;
 const TOKEN_RE = /\{\{[\s\S]*?\}\}|\{\{|\}\}/g;
-const VALID_VAR_RE = /^\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}$/;
+const TAG_RE = /^\{\{\s*(?:#(each|if)\s+([\w.-]+)|\/(each|if)|([\w.-]+))\s*\}\}$/;
 
-/**
- * 严格模板渲染器（零 eval / new Function，兼容 Cloudflare Workers）。
- * 支持：
- * - `{{> partialName}}` 复用子模板展开（检测缺失与循环引用）
- * - `{{#each list}}...{{/each}}` 列表循环块
- * - `{{varName}}` 标量替换（缺变量、null 或 undefined 直接抛 PromptTemplateError）
- */
+interface Block {
+  kind: "if" | "each";
+  key: string;
+  children: Node[];
+}
+
+type Node = string | Block | { kind: "var"; key: string };
+
+/** 先解析完整模板再代入数据。空列表也检查块结构，变量值中的双花括号永远只是文本。 */
 export function renderTemplate(
   template: string,
-  vars: Record<string, TemplateValue>,
+  vars: TemplateRecord,
   partials: Record<string, string> = {},
 ): string {
   const expanded = expandPartials(template, partials, []);
-  return renderBlock(expanded, vars, null);
+  const nodes = parse(expanded.replace(STANDALONE_RE, "$1"));
+  return render(nodes, [vars], true);
 }
 
 function expandPartials(source: string, partials: Record<string, string>, stack: string[]): string {
   return source.replace(PARTIAL_RE, (_m, name: string) => {
-    if (!Object.hasOwn(partials, name)) {
+    const partial = partials[name];
+    if (!Object.hasOwn(partials, name) || typeof partial !== "string") {
       throw new PromptTemplateError(`模板引用了不存在的子模板：${name}`);
     }
     if (stack.includes(name)) {
       throw new PromptTemplateError(`子模板存在循环引用：${[...stack, name].join(" -> ")}`);
     }
-    const partialSource = partials[name];
-    if (partialSource === undefined) {
-      throw new PromptTemplateError(`子模板内容为空：${name}`);
-    }
-    return expandPartials(partialSource, partials, [...stack, name]);
+    return expandPartials(partial, partials, [...stack, name]);
   });
 }
 
-function renderBlock(
-  source: string,
-  outerVars: Record<string, TemplateValue>,
-  itemVars: TemplateRecord | null,
-): string {
-  let out = "";
+function parse(source: string): Node[] {
+  const root: Node[] = [];
+  const stack: Block[] = [];
   let cursor = 0;
-
-  while (cursor < source.length) {
-    EACH_OPEN_RE.lastIndex = cursor;
-    const openMatch = EACH_OPEN_RE.exec(source);
-    const closeIdx = source.indexOf(EACH_CLOSE_TAG, cursor);
-
-    if (closeIdx !== -1 && (!openMatch || closeIdx < openMatch.index)) {
-      throw new PromptTemplateError("模板中存在多余的 {{/each}} 闭合标签");
-    }
-
-    if (!openMatch) {
-      out += substituteVars(source.slice(cursor), outerVars, itemVars);
-      break;
-    }
-
-    out += substituteVars(source.slice(cursor, openMatch.index), outerVars, itemVars);
-
-    const listKey = openMatch[1];
-    if (!listKey) {
-      throw new PromptTemplateError("{{#each}} 缺少列表变量名");
-    }
-
-    let bodyStart = openMatch.index + openMatch[0].length;
-    const multiline = source.startsWith("\r\n", bodyStart) || source.startsWith("\n", bodyStart);
-    if (source.startsWith("\r\n", bodyStart)) {
-      bodyStart += 2;
-    } else if (source.startsWith("\n", bodyStart)) {
-      bodyStart += 1;
-    }
-
-    const closeStart = source.indexOf(EACH_CLOSE_TAG, bodyStart);
-    if (closeStart === -1) {
-      throw new PromptTemplateError(`{{#each ${listKey}}} 缺少匹配的 {{/each}}`);
-    }
-
-    const nestedOpen = source.slice(bodyStart, closeStart).search(/\{\{#each\b/);
-    if (nestedOpen !== -1) {
-      throw new PromptTemplateError("暂不支持嵌套 {{#each}} 块");
-    }
-
-    const listVal = Object.hasOwn(outerVars, listKey) ? outerVars[listKey] : undefined;
-    if (!Array.isArray(listVal)) {
-      throw new PromptTemplateError(`模板列表变量缺失或不是数组：${listKey}`);
-    }
-
-    const blockBody = source.slice(bodyStart, closeStart);
-    for (const item of listVal) {
-      if (!item || typeof item !== "object" || Array.isArray(item)) {
-        throw new PromptTemplateError(`模板列表元素必须是对象：${listKey}`);
+  let nodes = root;
+  for (const { 0: token, index } of source.matchAll(TOKEN_RE)) {
+    if (index > cursor) nodes.push(source.slice(cursor, index));
+    cursor = index + token.length;
+    const [, open, key, close, name] = TAG_RE.exec(token) ?? [];
+    if (name) {
+      nodes.push({ kind: "var", key: name });
+    } else if (key && (open === "if" || open === "each")) {
+      const block: Block = { kind: open, key, children: [] };
+      nodes.push(block);
+      stack.push(block);
+      nodes = block.children;
+    } else if (close) {
+      if (stack.pop()?.kind !== close) {
+        throw new PromptTemplateError(`模板闭合标签不匹配：${token}`);
       }
-      out += substituteVars(blockBody, outerVars, item as TemplateRecord);
-    }
-
-    cursor = closeStart + EACH_CLOSE_TAG.length;
-    if (multiline) {
-      if (source.startsWith("\r\n", cursor)) {
-        cursor += 2;
-      } else if (source.startsWith("\n", cursor)) {
-        cursor += 1;
-      }
-    }
-  }
-
-  return out;
-}
-
-function substituteVars(
-  source: string,
-  outerVars: Record<string, TemplateValue>,
-  itemVars: TemplateRecord | null,
-): string {
-  return source.replace(TOKEN_RE, (token: string) => {
-    const validMatch = VALID_VAR_RE.exec(token);
-    const key = validMatch?.[1];
-    if (!key) {
+      nodes = stack.at(-1)?.children ?? root;
+    } else {
       throw new PromptTemplateError(`模板语法无效：${token}`);
     }
+  }
+  const unclosed = stack.at(-1);
+  if (unclosed) {
+    throw new PromptTemplateError(`模板块未闭合：{{#${unclosed.kind} ${unclosed.key}}}`);
+  }
+  if (cursor < source.length) root.push(source.slice(cursor));
+  return root;
+}
 
-    let val: unknown;
-    if (itemVars && Object.hasOwn(itemVars, key)) {
-      val = itemVars[key];
-    } else if (Object.hasOwn(outerVars, key)) {
-      val = outerVars[key];
+function render(nodes: Node[], scopes: TemplateRecord[], emit: boolean): string {
+  let out = "";
+  for (const node of nodes) {
+    if (typeof node === "string") {
+      if (emit) out += node;
+      continue;
+    }
+    const { key } = node;
+    const scope = scopes.find((vars) => Object.hasOwn(vars, key));
+    if (!scope) throw new PromptTemplateError(`模板缺少必填变量：${key}`);
+    const value = scope[key];
+    if (node.kind === "if") {
+      if (typeof value !== "boolean") {
+        throw new PromptTemplateError(`模板条件变量 ${key} 必须是布尔值`);
+      }
+      // 条件不成立时仍检查分支内的变量，避免缺字段直到某个配置启用才暴露。
+      out += render(node.children, scopes, emit && value);
+    } else if (node.kind === "each") {
+      if (!Array.isArray(value)) {
+        throw new PromptTemplateError(`模板列表变量必须是数组：${key}`);
+      }
+      for (const item of value) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          throw new PromptTemplateError(`模板列表元素必须是对象：${key}`);
+        }
+        out += render(node.children, [item, ...scopes], emit);
+      }
     } else {
-      throw new PromptTemplateError(`模板缺少必填变量：${key}`);
+      if (typeof value !== "string" && typeof value !== "boolean" && !Number.isFinite(value)) {
+        throw new PromptTemplateError(`模板变量 ${key} 必须是有效的字符串、数字或布尔值`);
+      }
+      if (emit) out += String(value);
     }
-
-    if (
-      val === undefined ||
-      val === null ||
-      (typeof val !== "string" && typeof val !== "number" && typeof val !== "boolean")
-    ) {
-      throw new PromptTemplateError(`模板变量 ${key} 必须是有效的字符串、数字或布尔值`);
-    }
-    return String(val);
-  });
+  }
+  return out;
 }

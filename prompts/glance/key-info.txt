@@ -1,0 +1,1 @@
+{{#if empty}}无{{/if}}{{#if hasCode}}验证码={{code}}；{{/if}}{{#if hasAmount}}金额={{amount}}；{{/if}}{{#if hasDeadline}}截止={{deadline}}；{{/if}}{{#if hasTracking}}单号={{tracking}}；{{/if}}

@@ -1,16 +1,17 @@
 import { type AiRunner, callModel } from "../classify/runtime";
 import type { AiGatewayConfig } from "../config";
-import type { KeyInfo, MessageRecord } from "../domain/types";
+import type { MessageRecord } from "../domain/types";
 import { errorFields, type Logger } from "../lib/logger";
-import { singleLine, truncate } from "../lib/text";
 import {
   type GlanceExistingTodoPromptVar,
   type GlanceMessagePromptVar,
   renderGlanceSystem,
   renderGlanceUser,
+  renderSender,
 } from "../prompts";
+import { isStaleRunning } from "./projection";
 import type { GlanceRepository } from "./repository";
-import { extractGlanceOutput } from "./schema";
+import { extractGlanceOutput, normalizeGlance } from "./schema";
 import type {
   GlanceConfigDto,
   GlanceReport,
@@ -42,7 +43,7 @@ export interface RefreshGlanceOptions {
   windowHours?: number;
 }
 
-const STALE_RUNNING_MS = 120_000;
+export class GlanceModelError extends Error {}
 
 export class GlanceService {
   private readonly timeoutMs: number;
@@ -53,8 +54,8 @@ export class GlanceService {
 
   async getGlance(): Promise<GlanceResponse> {
     const now = this.deps.now();
-    const [stateRecord, todos] = await Promise.all([
-      this.deps.repo.getState(),
+    const [{ state: stateRecord }, todos] = await Promise.all([
+      this.deps.repo.current(now),
       this.deps.repo.listTodos(),
     ]);
 
@@ -70,93 +71,139 @@ export class GlanceService {
   }
 
   async refresh(opts: RefreshGlanceOptions): Promise<GlanceResponse> {
-    const now = this.deps.now();
-    const nowIso = now.toISOString();
-    const windowHours = opts.windowHours ?? this.deps.config.windowHours;
-    const maxMessages = this.deps.config.maxMessages;
-    const windowStart = new Date(now.getTime() - windowHours * 3600_000);
-    const windowStartIso = windowStart.toISOString();
+    await this.runRefresh(opts);
+    return this.getGlance();
+  }
 
-    if (!this.deps.config.enabled && opts.trigger === "email") {
-      return this.getGlance();
-    }
+  async refreshOnEmail(triggerMessageId: string): Promise<void> {
+    // 收信后台任务只写快照，不再把全部待办和邮件预览读回。
+    await this.runRefresh({ trigger: "email", triggerMessageId });
+  }
 
-    const [prevState, messages, existingTodos] = await Promise.all([
-      this.deps.repo.getState(),
-      this.deps.repo.listWindowMessages({ windowStart, now, limit: maxMessages }),
-      this.deps.repo.listTodos(),
-    ]);
+  private async runRefresh(opts: RefreshGlanceOptions): Promise<void> {
+    const { repo, config } = this.deps;
+    if (!config.enabled && opts.trigger === "email") return;
 
-    const sourceSignature = await computeSourceSignature(windowHours, maxMessages, messages);
-    if (
-      !opts.force &&
-      prevState?.status === "ready" &&
-      prevState.sourceSignature === sourceSignature
-    ) {
-      return this.getGlance();
-    }
-
-    const focusCount = messages.filter((m) => m.action === "forward").length;
-    const normalCount = messages.length - focusCount;
-    const latestMessageAt = messages[0]?.receivedAt ?? null;
-
-    const generation = await this.deps.repo.markRunning({
-      windowHours,
-      windowMaxMessages: maxMessages,
-      windowStart: windowStartIso,
-      windowEnd: nowIso,
-      triggerReason: opts.trigger,
-      triggerMessageId: opts.triggerMessageId ?? null,
-      updatedAt: nowIso,
-    });
-
-    if (messages.length === 0) {
-      const emptyReport: GlanceReport = {
-        overview: `${formatChineseRange(windowHours)}没有未读邮件，收件箱很清爽。`,
-        importantItems: [],
-        normalItems: [],
-        lowPriorityGroups: [],
-      };
-      await this.deps.repo.saveReady({
-        generation,
-        force: Boolean(opts.force),
+    const windowHours = opts.windowHours ?? config.windowHours;
+    const maxMessages = config.maxMessages;
+    // 先读刷新序号再选邮件。连续冲突时让正在执行的任务完成，避免无限重试。
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const prev = await repo.getState();
+      const now = this.deps.now();
+      const nowIso = now.toISOString();
+      const windowStart = new Date(now.getTime() - windowHours * 3600_000);
+      const messages = await repo.listWindowMessages({ windowStart, now, limit: maxMessages });
+      const sourceSignature = await computeSourceSignature(windowHours, maxMessages, messages);
+      if (
+        prev?.sourceSignature === sourceSignature &&
+        ((prev.status === "running" && !isStaleRunning(prev, now)) ||
+          (prev.status === "ready" && !opts.force))
+      ) {
+        return;
+      }
+      const input = {
         windowHours,
         windowMaxMessages: maxMessages,
-        windowStart: windowStartIso,
+        windowStart: windowStart.toISOString(),
         windowEnd: nowIso,
-        sourceCount: 0,
-        focusCount: 0,
-        normalCount: 0,
-        sourceSignature,
-        latestMessageAt: null,
         triggerReason: opts.trigger,
         triggerMessageId: opts.triggerMessageId ?? null,
-        report: emptyReport,
-        updatedAt: this.deps.now().toISOString(),
+        sourceSignature,
+      };
+      const generation = await repo.markRunning({
+        ...input,
+        previousGeneration: prev?.generation ?? 0,
+        updatedAt: nowIso,
       });
-      return this.getGlance();
+      if (!generation) continue;
+
+      const focusCount = messages.filter((m) => m.action === "forward").length;
+      const normalCount = messages.length - focusCount;
+      try {
+        const extracted = messages.some((m) => m.category !== "verification")
+          ? await this.generate(
+              messages,
+              { ...input, focusCount },
+              opts.triggerMessageId ?? `glance-${generation}`,
+            )
+          : normalizeGlance(
+              {
+                overview: "",
+                importantItems: [],
+                normalItems: [],
+                lowPriorityGroups: [],
+                todos: [],
+              },
+              new Map(messages.map((m) => [m.id, m])),
+            );
+        const { applied } = await repo.saveReady({
+          ...input,
+          generation,
+          sourceCount: messages.length,
+          focusCount,
+          normalCount,
+          latestMessageAt: messages[0]?.receivedAt ?? null,
+          ...extracted,
+          updatedAt: this.deps.now().toISOString(),
+        });
+        this.deps.logger.info("glance_updated", {
+          trigger: opts.trigger,
+          sourceCount: messages.length,
+          important: extracted.report.importantItems.length,
+          todos: extracted.todos.length,
+          applied,
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error && /timeout|超时/i.test(err.message)
+            ? "整理超时，请稍后重试。"
+            : "整理失败，请稍后重试。";
+        this.deps.logger.warn("glance_refresh_failed", {
+          trigger: opts.trigger,
+          ...errorFields(err),
+        });
+        await this.deps.repo.saveError({
+          generation,
+          error: msg,
+          updatedAt: this.deps.now().toISOString(),
+        });
+        if (opts.trigger === "manual") {
+          throw err;
+        }
+      }
+
+      return;
     }
+  }
+
+  private async generate(
+    messages: MessageRecord[],
+    range: { windowHours: number; windowStart: string; windowEnd: string; focusCount: number },
+    requestId: string,
+  ) {
+    const { focusCount } = range;
+    const existingTodos = await this.deps.repo.listTodos();
+    const indexById = new Map<string, number>();
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      if (m) indexById.set(m.id, i + 1);
+    }
+    const messagesById = new Map(messages.map((m) => [m.id, m]));
+    const system = renderGlanceSystem();
+    const user = renderGlanceUser({
+      now: range.windowEnd,
+      timezone: this.deps.timezone,
+      windowHours: range.windowHours,
+      windowStart: range.windowStart,
+      windowEnd: range.windowEnd,
+      messageCount: messages.length,
+      focusCount,
+      normalCount: messages.length - focusCount,
+      existingTodos: toExistingTodoPromptVars(existingTodos, indexById, messagesById),
+      messages: toMessagePromptVars(messages),
+    });
 
     try {
-      const indexById = new Map<string, number>();
-      for (let i = 0; i < messages.length; i++) {
-        const m = messages[i];
-        if (m) indexById.set(m.id, i + 1);
-      }
-      const system = renderGlanceSystem();
-      const user = renderGlanceUser({
-        now: nowIso,
-        timezone: this.deps.timezone,
-        windowRange: formatChineseRange(windowHours),
-        windowStart: windowStartIso,
-        windowEnd: nowIso,
-        messageCount: messages.length,
-        focusCount,
-        normalCount,
-        existingTodos: toExistingTodoPromptVars(existingTodos, indexById),
-        messages: toMessagePromptVars(messages),
-      });
-
       const raw = await callModel(
         this.deps.ai,
         {
@@ -173,59 +220,13 @@ export class GlanceService {
           max_tokens: 1600,
           temperature: 0.1,
         },
-        opts.triggerMessageId ?? `glance-${generation}`,
+        requestId,
       );
 
-      const messagesById = new Map(messages.map((m) => [m.id, m]));
-      const extracted = extractGlanceOutput(raw, messagesById, messages);
-      const finishedAt = this.deps.now();
-
-      const { applied } = await this.deps.repo.saveReady({
-        generation,
-        force: Boolean(opts.force),
-        windowHours,
-        windowMaxMessages: maxMessages,
-        windowStart: windowStartIso,
-        windowEnd: nowIso,
-        sourceCount: messages.length,
-        focusCount,
-        normalCount,
-        sourceSignature,
-        latestMessageAt,
-        triggerReason: opts.trigger,
-        triggerMessageId: opts.triggerMessageId ?? null,
-        report: extracted.report,
-        updatedAt: finishedAt.toISOString(),
-      });
-
-      if (applied) {
-        await this.deps.repo.mergeTodos(extracted.todos, finishedAt);
-      }
-
-      this.deps.logger.info("glance_updated", {
-        trigger: opts.trigger,
-        sourceCount: messages.length,
-        important: extracted.report.importantItems.length,
-        todos: extracted.todos.length,
-        applied,
-      });
+      return extractGlanceOutput(raw, messagesById, messages);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.deps.logger.warn("glance_refresh_failed", {
-        trigger: opts.trigger,
-        ...errorFields(err),
-      });
-      await this.deps.repo.saveError({
-        generation,
-        error: msg,
-        updatedAt: this.deps.now().toISOString(),
-      });
-      if (opts.trigger === "manual") {
-        throw err;
-      }
+      throw new GlanceModelError(err instanceof Error ? err.message : "模型暂时不可用");
     }
-
-    return this.getGlance();
   }
 }
 
@@ -246,32 +247,46 @@ export async function computeSourceSignature(
 function toExistingTodoPromptVars(
   todos: readonly GlanceTodoRecord[],
   indexById: ReadonlyMap<string, number>,
+  messagesById: ReadonlyMap<string, MessageRecord>,
 ): GlanceExistingTodoPromptVar[] {
-  return todos.slice(0, 30).map((t) => {
-    const refs = t.sourceMessageIds
-      .map((id) => indexById.get(id))
-      .filter((n): n is number => n !== undefined)
-      .map((n) => `#${n}`);
-    return {
-      fingerprint: t.fingerprint,
-      status: t.status,
-      title: sanitizeText(t.title, 80),
-      refs: refs.join(",") || "无",
-    };
-  });
+  const activeThreads = new Set(
+    [...messagesById.values()]
+      .filter((m) => m.category !== "verification")
+      .map((m) => m.threadId || m.id),
+  );
+  return todos
+    .filter((t) => {
+      const inWindow = t.sourceMessageIds.filter((id) => messagesById.has(id));
+      if (inWindow.length > 0) {
+        return inWindow.some((id) => messagesById.get(id)?.category !== "verification");
+      }
+      return t.status === "open" && t.sourceThreadIds.some((tid) => activeThreads.has(tid));
+    })
+    .slice(0, 30)
+    .map((t) => {
+      const refs = t.sourceMessageIds
+        .map((id) => indexById.get(id))
+        .filter((n): n is number => n !== undefined);
+      return {
+        fingerprint: t.fingerprint,
+        status: t.status,
+        title: t.title,
+        refs,
+      };
+    });
 }
 
 function toMessagePromptVars(messages: readonly MessageRecord[]): GlanceMessagePromptVar[] {
-  const threadRefs = new Map<string, string>();
+  const threadRefs = new Map<string, number>();
   return messages.map((m, idx) => {
-    const sender = m.fromName ? `${m.fromName} <${m.fromAddress}>` : m.fromAddress;
+    const sender = renderSender(m.fromName, m.fromAddress);
     const rawThread = m.threadId || m.id;
     let threadRef = threadRefs.get(rawThread);
     if (!threadRef) {
-      threadRef = `T${threadRefs.size + 1}`;
+      threadRef = threadRefs.size + 1;
       threadRefs.set(rawThread, threadRef);
     }
-    const contentSource = m.summary || m.snippet || "无";
+    const contentSource = m.summary || m.snippet || "";
     return {
       index: idx + 1,
       threadRef,
@@ -279,29 +294,12 @@ function toMessagePromptVars(messages: readonly MessageRecord[]): GlanceMessageP
       category: m.category ?? "notification",
       importance: m.importance ?? "normal",
       receivedAt: m.receivedAt,
-      sender: sanitizeText(sender, 100),
-      subject: sanitizeText(m.subject || "(无主题)", 140),
-      content: sanitizeText(contentSource, 200),
-      keyInfoText: sanitizeText(formatKeyInfoText(m.keyInfo), 160),
+      sender,
+      subject: m.subject,
+      content: contentSource,
+      keyInfo: m.keyInfo,
     };
   });
-}
-
-function sanitizeText(value: string, maxLen: number): string {
-  const cleaned = singleLine(value).replace(
-    /<\/?\s*(?:unread_emails|existing_todos)\s*>/gi,
-    "[tag]",
-  );
-  return truncate(cleaned, maxLen) || "无";
-}
-
-function formatKeyInfoText(k: KeyInfo): string {
-  const parts: string[] = [];
-  if (k.verificationCode) parts.push(`验证码=${k.verificationCode}`);
-  if (k.amount) parts.push(`金额=${k.amount}`);
-  if (k.deadline) parts.push(`截止=${k.deadline}`);
-  if (k.trackingNumber) parts.push(`单号=${k.trackingNumber}`);
-  return parts.length ? parts.join("；") : "无";
 }
 
 function collectReferencedMessageIds(
@@ -353,14 +351,8 @@ function toStateDto(
       lastSucceededAt: null,
     };
   }
-  const updatedMs = Date.parse(record.updatedAt);
-  const isStaleRunning =
-    record.status === "running" &&
-    Number.isFinite(updatedMs) &&
-    now.getTime() - updatedMs > STALE_RUNNING_MS;
-
   return {
-    status: isStaleRunning ? "error" : record.status,
+    status: record.status,
     windowHours: record.windowHours,
     windowMaxMessages: record.windowMaxMessages,
     windowStart: record.windowStart,
@@ -372,15 +364,11 @@ function toStateDto(
     triggerReason: record.triggerReason,
     triggerMessageId: record.triggerMessageId,
     report: record.report,
-    lastError: isStaleRunning ? "上次后台汇总超时或被中断，请重新汇总" : record.lastError,
+    lastError: record.lastError,
     generation: record.generation,
     updatedAt: record.updatedAt,
     lastSucceededAt: record.lastSucceededAt,
   };
-}
-
-function formatChineseRange(hours: number): string {
-  return hours >= 48 && hours % 24 === 0 ? `最近 ${hours / 24} 天` : `最近 ${hours} 小时`;
 }
 
 export function attachTodoSources(
