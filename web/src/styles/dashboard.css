@@ -72,6 +72,15 @@
   }
 }
 
+@media (pointer: coarse) {
+  * {
+    scrollbar-width: none;
+  }
+  ::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* Match the native range thumb to one day so pointer and bar positions agree. */
 [data-chart-slider] {
   appearance: none;
@@ -95,10 +104,9 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --usable-top: calc(var(--safe-top) + var(--dialog-top, 0px));
-  --usable-bottom: max(
-    var(--safe-bottom),
-    calc(100dvh - var(--dialog-height, 100dvh) - var(--dialog-top, 0px))
-  );
+  --keyboard-inset: max(0px, 100dvh - var(--dialog-height, 100dvh) - var(--dialog-top, 0px));
+  --usable-bottom: max(var(--safe-bottom), var(--keyboard-inset));
+  --page-end: 0px;
 }
 
 [data-slot="sidebar-wrapper"] {
@@ -109,6 +117,17 @@
 @media (width >= 640px) {
   [data-slot="sidebar-wrapper"] {
     --app-gutter: 1rem;
+  }
+}
+@media (width < 1024px) {
+  :root {
+    --page-end: max(0px, var(--safe-bottom) - var(--keyboard-inset));
+  }
+  [data-slot="sidebar-wrapper"] {
+    padding-bottom: var(--keyboard-inset);
+  }
+  [data-slot="sidebar-wrapper"] main {
+    padding-bottom: calc(2rem + var(--page-end));
   }
 }
 [data-slot="sidebar-wrapper"] > [data-slot="sidebar"] {

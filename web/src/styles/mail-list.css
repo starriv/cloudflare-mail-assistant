@@ -21,10 +21,10 @@
 [data-mail-selection] {
   order: 1;
   top: auto;
-  bottom: 0.5rem;
+  bottom: calc(0.5rem + var(--page-end));
 }
 [data-app-scroll]:has([data-mail-selection]) {
-  scroll-padding-bottom: 9rem;
+  scroll-padding-bottom: calc(9rem + var(--page-end));
 }
 
 /* Match the sidebar's bottom gutter. Filters, pagination and batch actions
@@ -71,7 +71,7 @@
    when the outer inset, rather than the message pane, scrolls in landscape. */
 @media (height < 460px) {
   .dashboard-inset:has([data-mail-selection]) {
-    scroll-padding-bottom: 7rem;
+    scroll-padding-bottom: calc(7rem + var(--page-end));
   }
   [data-mail-selection] {
     max-height: 40dvh;
