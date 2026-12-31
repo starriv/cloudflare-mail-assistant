@@ -9,7 +9,14 @@ import {
 import type { DraftAttachment, DraftRecord, MailAddress } from "@server/domain/types";
 import { type FormEvent, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, useAiPolishDraft, useSendDraft, useSendMail, useUploadAttachment } from "@/api";
+import {
+  ApiError,
+  useAiPolishDraft,
+  useMailboxMessage,
+  useSendDraft,
+  useSendMail,
+  useUploadAttachment,
+} from "@/api";
 import { AlertDialog, Dialog } from "@/components/dialogs";
 import { InputPreview } from "@/components/input-preview";
 import { Button } from "@/components/ui/button";
@@ -40,6 +47,25 @@ export interface ComposeSeed {
 }
 
 class RecipientFormatError extends Error {}
+
+function useReplyHint(seed: ComposeSeed | null, to: string) {
+  // Drafts store the original message id, but not the sender's Reply-To header.
+  const original = useMailboxMessage(
+    seed?.originalSender ? "" : (seed?.draft?.replyToMessageId ?? ""),
+  );
+  const source = seed?.originalSender
+    ? { fromAddress: seed.originalSender, replyTo: (seed.draft?.to ?? seed.to)?.[0]?.address }
+    : original.data?.direction === "inbound"
+      ? original.data
+      : null;
+  const target = source?.replyTo?.toLowerCase();
+  const matches =
+    source &&
+    target &&
+    target !== source.fromAddress.toLowerCase() &&
+    parseAddressList(to).valid.some(({ address }) => address === target);
+  return { sender: matches ? source.fromAddress : null, checking: original.isLoading };
+}
 
 export function ComposeDialog({
   open,
@@ -119,6 +145,8 @@ export function ComposeDialog({
   });
   const { draftId, dirty } = saver;
   const busy = working || saver.saving;
+  const replyHint = useReplyHint(open ? seed : null, toInput);
+  const sendDisabled = offline || busy || failedFiles.length > 0 || replyHint.checking;
   useUnsavedWork(dirty || failedFiles.length > 0);
   useOpenEditor(draftId !== null);
   const resetSaver = useEffectEvent(saver.reset);
@@ -299,7 +327,7 @@ export function ComposeDialog({
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setDialogNotice(null);
-    if (offline || busy || failedFiles.length || !checkRecipientsFormat(true)) return;
+    if (sendDisabled || !checkRecipientsFormat(true)) return;
     const parsedTo = parseAddressList(toInput);
     const parsedCc = parseAddressList(ccInput);
     if (!subject.trim()) {
@@ -494,12 +522,7 @@ export function ComposeDialog({
                       : t("mailbox.compose.savedDraft")
                     : t("mailbox.compose.saveDraftBtn")}
               </Button>
-              <Button
-                type="submit"
-                form={formId}
-                variant="primary"
-                disabled={offline || busy || !!failedFiles.length}
-              >
+              <Button type="submit" form={formId} variant="primary" disabled={sendDisabled}>
                 <PaperPlaneTilt size={15} weight="fill" aria-hidden="true" />
                 {submitting ? t("mailbox.compose.sendingBtn") : t("mailbox.compose.sendBtn")}
               </Button>
@@ -587,7 +610,13 @@ export function ComposeDialog({
               autoCapitalize="none"
               spellCheck={false}
               required
-              aria-describedby={toError ? `${formId}-to-error` : undefined}
+              aria-describedby={
+                toError
+                  ? `${formId}-to-error`
+                  : replyHint.sender
+                    ? `${formId}-reply-hint`
+                    : undefined
+              }
               aria-invalid={toError ? true : undefined}
               value={toInput}
               placeholder={t("mailbox.compose.toPlaceholder")}
@@ -614,9 +643,13 @@ export function ComposeDialog({
             )}
           </Field>
 
-          {seed?.originalSender && (
-            <p className="m-0 text-xs text-glaze-muted [overflow-wrap:anywhere]">
-              {t("mailbox.compose.replyHint", { address: seed.originalSender })}
+          {replyHint.sender && (
+            <p
+              id={`${formId}-reply-hint`}
+              role="status"
+              className="m-0 text-xs text-glaze-muted [overflow-wrap:anywhere]"
+            >
+              {t("mailbox.compose.replyHint", { address: replyHint.sender })}
             </p>
           )}
           {showCc && (

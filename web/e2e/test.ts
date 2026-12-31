@@ -29,6 +29,14 @@ export const test = base.extend<{ mail: MailServer; signIn: (email?: string) => 
   ],
 });
 
+export function responseGate() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+
 export async function openInbox(page: Page, mail: MailServer, path = "/dashboard/messages") {
   await page.goto(`${mail.origin}${path}`);
   await expect(page.getByText(FIRST_SUBJECT).first()).toBeVisible();

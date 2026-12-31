@@ -24,6 +24,7 @@ import {
   type QueryClient,
   queryOptions,
   useInfiniteQuery,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -51,6 +52,10 @@ export interface MailboxMessagesResponse {
 }
 
 export type { RemoteImagesDecision, RemoteImagesMode };
+
+// The server decides both automatic modes. An earlier approval must never be
+// reused after this message becomes quarantined or classified as spam/phishing.
+type BodyImageMode = RemoteImagesMode | "auto-restricted";
 
 export interface MessageBodyResponse {
   id: string;
@@ -278,8 +283,9 @@ export const mailboxKeys = {
   ruleSamples: () => [...mailboxKeys.lists(), "rule-samples"] as const,
   details: () => [...mailboxKeys.all, "detail"] as const,
   detail: (id: string) => [...mailboxKeys.details(), id] as const,
+  feedback: () => [...mailboxKeys.all, "feedback"] as const,
   bodies: () => [...mailboxKeys.all, "body"] as const,
-  body: (id: string, remoteImages: RemoteImagesMode) =>
+  body: (id: string, remoteImages: BodyImageMode) =>
     [...mailboxKeys.bodies(), id, remoteImages] as const,
   threads: () => [...mailboxKeys.all, "thread"] as const,
   thread: (threadId: string) => [...mailboxKeys.threads(), threadId] as const,
@@ -323,17 +329,32 @@ export function useMailboxMessage(id: string) {
       queryFn: ({ signal }) => mailboxApi.detail(id, signal),
     }),
     enabled: id !== "",
+    // Match the body query. Refocusing the inbox should not recreate the
+    // reader iframe and contact external image hosts a second time.
+    refetchOnWindowFocus: false,
   });
 }
 
-export function useMessageBody(id: string, remoteImages: RemoteImagesMode, enabled = true) {
-  return useQuery({
+export function useMessageBody(id: string, remoteImages: BodyImageMode, enabled = true) {
+  // The reader may be closed and reopened before the block is acknowledged.
+  // Observe the mutation cache rather than the lifetime of one feedback panel.
+  const blocking =
+    useIsMutating({
+      mutationKey: mailboxKeys.feedback(),
+      predicate: ({ state }) => {
+        const input = state.variables as FeedbackInput | undefined;
+        return input?.id === id && input.action === "quarantine";
+      },
+    }) > 0;
+  const query = useQuery({
     queryKey: mailboxKeys.body(id, remoteImages),
-    queryFn: ({ signal }) => mailboxApi.body(id, remoteImages, signal),
-    enabled: id !== "" && enabled,
+    queryFn: ({ signal }) =>
+      mailboxApi.body(id, remoteImages === "auto-restricted" ? "auto" : remoteImages, signal),
+    enabled: id !== "" && enabled && !blocking,
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
   });
+  return { query, loading: blocking || query.isPending || query.isFetching };
 }
 
 export function useThread(threadId: string, enabled = true) {
@@ -352,6 +373,15 @@ function invalidateMailboxState(client: QueryClient) {
   return Promise.all([lists, client.invalidateQueries({ queryKey: glanceKeys.all })]);
 }
 
+function storeMessageDetail(client: QueryClient, updated: V1MessageDetailDto) {
+  // A delayed read or auto-mark-as-read response must not undo a newer block.
+  const queryKey = mailboxKeys.detail(updated.id);
+  const previous = client.getQueryData<V1MessageDetailDto>(queryKey);
+  if (previous && previous.syncSeq > updated.syncSeq) return;
+  void client.cancelQueries({ queryKey });
+  client.setQueryData(queryKey, updated);
+}
+
 export function usePatchMessage(onError?: (error: Error) => void) {
   const client = useQueryClient();
   return useMutation({
@@ -359,7 +389,11 @@ export function usePatchMessage(onError?: (error: Error) => void) {
       mailboxApi.patch(id, patch),
     onError,
     onSuccess: (updated) => {
-      client.setQueryData(mailboxKeys.detail(updated.id), updated);
+      // An older PATCH must not cancel a required recheck or make a failed
+      // recheck look successful. In either case the previous data is invalid.
+      if (!client.getQueryState(mailboxKeys.detail(updated.id))?.isInvalidated) {
+        storeMessageDetail(client, updated);
+      }
       invalidateMailboxState(client);
     },
   });
@@ -390,14 +424,22 @@ export function useBatchMessages() {
 export function useMessageFeedback() {
   const client = useQueryClient();
   return useMutation({
+    mutationKey: mailboxKeys.feedback(),
     mutationFn: (input: FeedbackInput) => mailboxApi.feedback(input),
     onSuccess: (res) => {
       if (res.message) {
-        client.setQueryData(mailboxKeys.detail(res.message.id), res.message);
+        storeMessageDetail(client, res.message);
       }
       invalidateMailboxState(client);
       if (res.senderRule) {
         void client.invalidateQueries({ queryKey: policyKeys.rules() });
+      }
+    },
+    onSettled: async (result, _error, input) => {
+      // The write may have succeeded even if its response was lost. Keep the
+      // block pending until the reader has checked the current classification.
+      if (input.action === "quarantine" && !result?.message) {
+        await client.invalidateQueries({ queryKey: mailboxKeys.detail(input.id) });
       }
     },
   });

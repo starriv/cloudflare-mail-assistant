@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { messages } from "./fixtures";
 import type { MailServer } from "./server";
 import { compose, expect, openInbox, test } from "./test";
 
@@ -125,6 +126,58 @@ test("an incomplete address stays in the editor while the rest is saved", async 
   await expect(editor.getByLabel(/^To/)).toHaveValue("mina@fabrikam.example, leo@");
   await expect(editor.getByRole("button", { name: "Save changes" })).toBeEnabled();
 });
+
+for (const source of ["inbound", "outbound", "missing", "standalone"] as const) {
+  test(`reopening a draft checks the Reply-To address against its source (${source})`, async ({
+    page,
+    mail,
+  }) => {
+    const original = messages[0];
+    if (!original) throw new Error("Missing invoice fixture");
+    const path = `/dashboard/api/mailbox/messages/${original.id}`;
+    const replyTo = "replies@northwind.example";
+    const subject = "Saved reply";
+    mail.drafts.set("saved-reply", {
+      id: "saved-reply",
+      replyToMessageId: source === "standalone" ? null : original.id,
+      to: [{ address: replyTo }],
+      cc: [],
+      bcc: [],
+      attachments: [],
+      subject,
+      textBody: "My previous edits",
+      updatedAt: new Date().toISOString(),
+    });
+    mail.tamper = (url) => {
+      if (url !== path) return;
+      if (source === "missing") return Response.json({ error: "Not found" }, { status: 404 });
+      return Response.json({ ...original, direction: source, replyTo });
+    };
+
+    await page.goto(`${mail.origin}/dashboard/sent?tab=drafts`);
+    await page.getByRole("button", { name: subject, exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Edit draft" });
+    const hint = editor.getByText(/requested replies at a different address/);
+    const to = editor.getByLabel(/^To/);
+    await expect(to).toHaveValue(replyTo);
+    await expect(editor.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    await expect(editor.getByLabel(/^Message/)).toHaveValue("My previous edits");
+    if (source === "inbound") {
+      await expect(hint).toContainText(original.fromAddress);
+      await to.fill(original.fromAddress);
+      await expect(hint).toHaveCount(0);
+      await to.fill(`${original.fromAddress}, Billing <${replyTo.toUpperCase()}>`);
+      await expect(hint).toBeVisible();
+    } else {
+      await expect(hint).toHaveCount(0);
+    }
+    expect(mail.requests("GET", /\/mailbox\/messages\/[^/]+$/)).toHaveLength(
+      source === "standalone" ? 0 : 1,
+    );
+    expect(mail.requests("PATCH", /\/mailbox\/messages\//)).toHaveLength(0);
+    expect(mail.requests("GET", /\/body\?/)).toHaveLength(0);
+  });
+}
 
 test("automatic saving never replaces an HTML version", async ({ page, mail }) => {
   mail.drafts.set("draft-html", {
