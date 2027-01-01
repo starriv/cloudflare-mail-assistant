@@ -22,6 +22,7 @@ export interface OutgoingAttachment {
 }
 
 export interface OutgoingMail {
+  idempotencyKey?: string;
   from: MailAddress;
   to: MailAddress | MailAddress[];
   cc?: MailAddress[];
@@ -35,12 +36,18 @@ export interface OutgoingMail {
 }
 
 export interface MailSendResult {
+  resendEmailId?: string;
   messageId?: string;
 }
 
 export interface Mailer {
   send(mail: OutgoingMail): Promise<MailSendResult>;
+  /** 仅支持上游幂等重试的通道实现，绑定账号和实际发送内容。 */
+  retryBinding?(mail: OutgoingMail): Promise<string>;
 }
+
+/** 上游明确拒绝，确定本次请求没有投递。 */
+export class MailRejected extends Error {}
 
 export interface Classifier {
   readonly name: string;
@@ -62,7 +69,11 @@ export interface PurgeResult {
 }
 
 export interface MessageStore {
-  save(record: MessageRecord): Promise<void>;
+  save(
+    record: MessageRecord,
+    resendEmailId?: string,
+    parentId?: string,
+  ): Promise<Pick<MessageRecord, "threadId" | "messageId" | "updatedAt" | "syncSeq">>;
   /** 清理过期数据，返回第一批需要从 R2 删除的原文与附件键。 */
   purgeBefore(cutoff: Date, now?: Date): Promise<PurgeResult>;
   pendingRawDeletes?(after: string): Promise<string[]>;

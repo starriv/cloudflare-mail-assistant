@@ -34,6 +34,7 @@ export interface DraftsRepository {
   create(input: CreateDraftInput, now: Date): Promise<DraftRecord>;
   update(id: string, input: UpdateDraftInput, now: Date): Promise<DraftRecord | null>;
   delete(id: string): Promise<boolean>;
+  deleteIfUnchanged(draft: DraftRecord): Promise<boolean>;
 }
 
 interface DraftRow {
@@ -144,7 +145,7 @@ export class D1DraftsRepository implements DraftsRepository {
       updatedAt: now.toISOString(),
     };
 
-    await this.db
+    const result = await this.db
       .prepare(
         `UPDATE drafts SET
           from_address = ?, from_name = ?, to_json = ?, cc_json = ?, bcc_json = ?,
@@ -166,7 +167,37 @@ export class D1DraftsRepository implements DraftsRepository {
       )
       .run();
 
-    return updated;
+    return result.meta.changes ? updated : null;
+  }
+
+  async deleteIfUnchanged(draft: DraftRecord): Promise<boolean> {
+    // 时间戳只有毫秒精度。用发信时的快照原子比对，忽略回调对 thread_id 的修正。
+    const result = await this.db
+      .prepare(
+        `DELETE FROM drafts
+         WHERE id = ? AND created_at = ? AND updated_at = ?
+           AND reply_to_message_id IS ? AND forward_of_message_id IS ?
+           AND from_address IS ? AND from_name IS ? AND to_json = ? AND cc_json = ? AND bcc_json = ?
+           AND subject = ? AND text_body = ? AND html_body IS ? AND attachments_json = ?`,
+      )
+      .bind(
+        draft.id,
+        draft.createdAt,
+        draft.updatedAt,
+        draft.replyToMessageId,
+        draft.forwardOfMessageId,
+        draft.fromAddress,
+        draft.fromName,
+        JSON.stringify(draft.to),
+        JSON.stringify(draft.cc),
+        JSON.stringify(draft.bcc),
+        draft.subject,
+        draft.textBody,
+        draft.htmlBody,
+        JSON.stringify(draft.attachments),
+      )
+      .run();
+    return result.meta.changes > 0;
   }
 
   async delete(id: string): Promise<boolean> {

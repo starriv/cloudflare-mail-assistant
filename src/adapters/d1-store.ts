@@ -12,6 +12,8 @@ import {
   type MessageRecord,
   type StoredAction,
 } from "../domain/types";
+import { domainOf } from "../lib/address";
+import { normalizeMessageId } from "../mail/thread";
 import type { MessageStore, PurgeResult } from "../ports";
 import { ackRawDeletes, pendingRawDeletes } from "./raw-deletes";
 
@@ -122,11 +124,23 @@ export async function softDeleteMessages(
 export class D1MessageStore implements MessageStore {
   constructor(private readonly db: D1Database) {}
 
-  async save(r: MessageRecord): Promise<void> {
+  async save(r: MessageRecord, resendEmailId?: string, parentId?: string) {
     const direction = r.direction ?? "inbound";
     const updatedAt = r.updatedAt || new Date().toISOString();
     const threadId = r.threadId || r.id;
 
+    // 回调可能恰好在收信管线查询父邮件之后、落库之前到达。只对未归组的回复补查。
+    // 同域别名之间互发时，收进来的原信副本没有回复头，但与发件共享 Message-ID。
+    const ownCopy = r.auth.dkim === "pass" && domainOf(r.fromAddress) === domainOf(r.toAddress);
+    const root = r.references?.[0] || r.inReplyTo || (ownCopy ? r.messageId : null);
+    const retryParent = direction === "inbound" && root && normalizeMessageId(root) === threadId;
+    // 发送期间父邮件可能因回调被归入新会话。用本地 ID 在同一条 INSERT 中读取。
+    const replyTo = direction === "outbound" ? parentId : undefined;
+    const threadSql = replyTo
+      ? "COALESCE((SELECT NULLIF(thread_id, '') FROM messages WHERE id = ? AND deleted_at IS NULL), ?)"
+      : retryParent
+        ? "COALESCE((SELECT thread_id FROM messages WHERE message_id = ? AND direction = 'outbound' AND deleted_at IS NULL LIMIT 1), ?)"
+        : "?";
     const insert = this.db
       .prepare(
         `INSERT INTO messages (
@@ -135,7 +149,8 @@ export class D1MessageStore implements MessageStore {
           action, decision_source, decision_reason, auth, classifier_trace, sender_rule_id, raw_key,
           direction, thread_id, in_reply_to, references_json, cc, bcc, reply_to,
           snippet, has_attachments, is_read, is_starred, archived_at, snoozed_until, updated_at, deleted_at, sync_seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNC_SEQ_SQL})`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${threadSql}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNC_SEQ_SQL})
+        RETURNING thread_id, message_id, updated_at, sync_seq`,
       )
       .bind(
         r.id,
@@ -158,6 +173,7 @@ export class D1MessageStore implements MessageStore {
         r.senderRuleId,
         r.rawKey,
         direction,
+        ...(replyTo ? [replyTo] : retryParent ? [root] : []),
         threadId,
         r.inReplyTo ?? null,
         JSON.stringify(r.references ?? []),
@@ -173,7 +189,40 @@ export class D1MessageStore implements MessageStore {
         updatedAt,
         r.deletedAt ?? null,
       );
-    await this.db.batch([bumpSyncSeq(this.db), insert]);
+    const batch = [bumpSyncSeq(this.db), insert];
+    const commit = async (statements: D1PreparedStatement[]) => {
+      const results =
+        await this.db.batch<Pick<Row, "thread_id" | "message_id" | "updated_at" | "sync_seq">>(
+          statements,
+        );
+      const saved = results.at(-1)?.results[0];
+      return {
+        threadId: saved?.thread_id ?? threadId,
+        messageId: saved?.message_id ?? r.messageId,
+        updatedAt: saved?.updated_at ?? updatedAt,
+        syncSeq: saved?.sync_seq ?? r.syncSeq,
+      };
+    };
+    if (resendEmailId) {
+      const link = this.db
+        .prepare(
+          `INSERT INTO resend_deliveries(email_id, mail_id) VALUES (?, ?)
+         ON CONFLICT(email_id) DO UPDATE SET mail_id = excluded.mail_id
+         WHERE resend_deliveries.mail_id IS NULL`,
+        )
+        .bind(resendEmailId, r.id);
+      try {
+        // Webhook 先到时，link 触发器在 INSERT 之后才写入真实 Message-ID 和同步序号。
+        const final = this.db
+          .prepare("SELECT thread_id, message_id, updated_at, sync_seq FROM messages WHERE id = ?")
+          .bind(r.id);
+        return await commit([...batch, link, final]);
+      } catch (error) {
+        // 未升级的环境变量部署仍须保留已发送记录。D1 batch 失败会整体回滚。
+        if (!String(error).includes("no such table: resend_deliveries")) throw error;
+      }
+    }
+    return commit(batch);
   }
 
   async findThreadId(messageIds: readonly string[]): Promise<string | null> {

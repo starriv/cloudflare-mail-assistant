@@ -46,10 +46,14 @@ export async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-async function readUtf8Bounded(request: Request, maxBytes: number): Promise<string> {
+export async function readUtf8Bounded(
+  request: Request | Response,
+  maxBytes: number,
+  exact = false,
+): Promise<string> {
   if (!request.body) return "";
   const reader = request.body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: exact, fatal: exact });
   let total = 0;
   let out = "";
   try {

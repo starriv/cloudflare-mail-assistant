@@ -319,8 +319,8 @@ export function renderPage(en: boolean) {
               </summary>
               <p>
                 {en
-                  ? "Workers Free supports incoming mail and restricts sending to verified destination addresses in the same Cloudflare account. Sending or replying to other addresses requires Workers Paid and Email Sending enabled for the domain."
-                  : "Workers Free 支持收信，发信仅限当前 Cloudflare 账户已验证的目标地址。向其他地址发信或回复需要 Workers Paid，并需为发件域名启用 Email Sending。"}
+                  ? "On Workers Free, Cloudflare can receive mail and send to verified destinations in your account. To email or reply to other addresses, configure Resend or enable Email Sending for your domain on Workers Paid."
+                  : "Workers Free 支持收信，默认只能发给当前 Cloudflare 账户已验证的地址。向其他地址发信或回复，可选用 Resend，或升级到 Workers Paid 并为发件域名启用 Email Sending。"}
               </p>
               <a
                 className="text-link"

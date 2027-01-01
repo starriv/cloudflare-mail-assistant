@@ -393,6 +393,7 @@ export const zhTW: TranslationDict = {
     navAria: "系統設定分類",
     nav: {
       delivery: "郵件投遞",
+      outbound: "寄信服務",
       ai: "AI 設定",
       telegram: "Telegram",
       tokens: "裝置權杖",
@@ -412,6 +413,58 @@ export const zhTW: TranslationDict = {
     themeSystem: "跟隨系統",
     themeLight: "淺色",
     themeDark: "深色",
+    outbound: {
+      auto: "自動設定",
+      connect: "連接 Resend",
+      autoHint:
+        "在授權頁選擇 <strong>Full access</strong>。系統會建立並儲存僅限該網域的寄信金鑰，然後自動撤銷授權，連接成功會取代此處使用的金鑰。",
+      manual: "手動輸入 API Key",
+      pending: "請先儲存或清除尚未提交的內容，再連接 Resend。",
+      https: "請從公開的 HTTPS 網址開啟系統設定。",
+      revokeFailed:
+        "無法確認授權已撤銷。請前往 Resend 檢查並撤銷 Cloudflare Mail 的 Full access 授權。",
+      result: {
+        connected: "已啟用 Resend 寄信，Webhook 已設定。",
+        local: "已在本機啟用 Resend 寄信。請在公開的 HTTPS 環境重新連接以設定 Webhook。",
+        cancelled: "已取消授權，原設定未變。",
+        expired: "授權請求已失效，請重新連接 Resend。",
+        permission:
+          "僅寄信權限無法自動設定。請重新連接並選擇 Full access，或手動輸入 API Key。原設定未變。",
+        domain: "所選團隊尚未驗證此寄件網域或未啟用寄信。請檢查網域和團隊後再試。",
+        hook: "目前網址已有 Webhook。請在 Resend 中啟用並訂閱 email.sent，再重新連接。",
+        limit: "Resend 的 Webhook 名額已用完。現有端點未更動，可手動輸入 API Key 僅啟用寄信。",
+        conflict: "其他自動設定正在進行或寄信設定已更新。請稍後檢查目前的設定。",
+        migration: "請先套用 D1 遷移 0004 和 0005，再連接 Resend。",
+        failed: "自動設定未完成，請檢查 Resend 的授權和設定。",
+        cleanup:
+          "無法確認資源已清除。請先在 Resend 檢查本次建立的 API Key 和 Webhook，確認後再重試。",
+      },
+      description:
+        "用於網頁和 API 的新郵件、回覆及草稿寄送。收信、摘要和轉寄仍由 Cloudflare 處理。",
+      cloudflare: "透過 Cloudflare 寄送，預設寄件地址為 {{sender}}。",
+      resend: "請先在 Resend 驗證 {{sender}} 的寄件網域。收件人、內文和附件將交由 Resend 處理。",
+      choose: "目前服務設定無效，請重新選擇。",
+      getKey: "取得 API Key",
+      storage: "金鑰會加密儲存，儲存後無法在網頁查看。",
+      saved: "已儲存",
+      worker: "已在 Worker 設定",
+      replace: "輸入新金鑰可取代目前金鑰",
+      webhook: "Webhook 簽章金鑰（選填）",
+      configureWebhook: "設定 Webhook",
+      webhookLocal:
+        "本機位址無法接收 Resend 回呼。部署後，在 Resend 中使用公開 HTTPS 網域加上下方路徑，訂閱 email.sent 並填寫簽章金鑰。",
+      webhookHint:
+        "將下方公開 HTTPS 網址填入 Resend，訂閱 email.sent，再貼上 Signing Secret。這樣對方首次回覆也能歸入原對話。",
+      invalidWebhook: "請輸入以 whsec_ 開頭的有效簽章金鑰。",
+      clearWebhook: "刪除在網頁中儲存的 Webhook 簽章金鑰",
+      clearKey: "刪除在網頁中儲存的 Resend API Key 和 Webhook 簽章金鑰",
+      locked:
+        "加密金鑰無法使用。請使用專案部署指令碼初始化，或檢查現有的 OUTBOUND_ENCRYPTION_KEY。",
+      unreadable: "無法解密已儲存的金鑰。請還原原本的加密金鑰或重新填寫 API Key。",
+      required: "請填寫 Resend API Key。",
+      invalid: "請填寫以 re_ 開頭且不含空格的 Resend API Key。",
+      partialSave: "其他變更已儲存，寄信服務儲存失敗。",
+    },
     deliveryTitle: "郵件投遞",
     deliveryDesc: "設定轉寄格式與寄件者顯示名稱。",
     deliveryMode: "轉寄格式",

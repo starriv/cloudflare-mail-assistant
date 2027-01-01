@@ -402,6 +402,7 @@ export const en: TranslationDict = {
     navAria: "Settings sections",
     nav: {
       delivery: "Mail Delivery",
+      outbound: "Sending Service",
       ai: "AI Settings",
       telegram: "Telegram",
       tokens: "Device Tokens",
@@ -421,6 +422,64 @@ export const en: TranslationDict = {
     themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",
+    outbound: {
+      auto: "Automatic setup",
+      connect: "Connect Resend",
+      autoHint:
+        "Choose <strong>Full access</strong> on Resend. We’ll create and save a send-only key for this domain, then revoke access. Connecting replaces the key used here.",
+      manual: "Enter API key manually",
+      pending: "Save or clear your pending changes before connecting.",
+      https: "Open settings on your public HTTPS site.",
+      revokeFailed:
+        "Revocation could not be confirmed. Check Resend and revoke the Cloudflare Mail Full access grant.",
+      result: {
+        connected: "Resend is enabled and the webhook is configured.",
+        local:
+          "Resend sending is enabled locally. Connect from your public HTTPS site to configure the webhook.",
+        cancelled: "Authorization cancelled. Settings are unchanged.",
+        expired: "This authorization request is no longer valid. Connect again.",
+        permission:
+          "Sending access cannot configure Resend. Reconnect with Full access or enter a key manually. Settings are unchanged.",
+        domain:
+          "Verify this sender domain and enable sending in the selected Resend team, then try again.",
+        hook: "Enable the existing webhook for this URL and subscribe to email.sent in Resend, then reconnect.",
+        limit:
+          "Your Resend webhook limit is reached. Existing endpoints are unchanged. Enter a key manually for sending only.",
+        conflict:
+          "Another setup is in progress or sending settings have changed. Check the current settings shortly.",
+        migration: "Apply D1 migrations 0004 and 0005 before connecting Resend.",
+        failed: "Setup did not finish. Check your Resend authorization and settings.",
+        cleanup:
+          "Cleanup could not be confirmed. Check Resend for the new API key and webhook before retrying.",
+      },
+      description:
+        "Applies to new messages, replies and drafts sent from the dashboard and API. Cloudflare still handles incoming mail, summaries and forwarding.",
+      cloudflare: "Cloudflare sends from {{sender}} by default.",
+      resend:
+        "Verify the domain of {{sender}} in Resend first. Resend will process recipients, message content and attachments.",
+      choose: "The current service is invalid. Select a provider.",
+      getKey: "Get API key",
+      storage: "Keys are encrypted and cannot be viewed here after saving.",
+      saved: "Saved",
+      worker: "Set in Worker",
+      replace: "Enter a new key to replace the current one",
+      webhook: "Webhook signing secret (optional)",
+      configureWebhook: "Configure webhook",
+      webhookLocal:
+        "Resend cannot reach localhost. After deployment, append this path to your public HTTPS origin, subscribe to email.sent and paste the signing secret.",
+      webhookHint:
+        "Use this public HTTPS URL in Resend, subscribe to email.sent and paste the signing secret to keep first replies in the original conversation.",
+      invalidWebhook: "Enter a valid signing secret starting with whsec_.",
+      clearWebhook: "Remove the webhook signing secret saved here",
+      clearKey: "Remove the Resend API key and webhook signing secret saved here",
+      locked:
+        "Encryption key unavailable. Use the project deploy script to initialize it or check the existing OUTBOUND_ENCRYPTION_KEY.",
+      unreadable:
+        "Unable to decrypt the saved key. Restore the original encryption key or enter a new API key.",
+      required: "Enter your Resend API key.",
+      invalid: "Enter a Resend API key starting with re_ and containing no spaces.",
+      partialSave: "Other changes were saved. The sending service could not be saved.",
+    },
     deliveryTitle: "Email Delivery",
     deliveryDesc: "Configure forwarding format and sender display name.",
     deliveryMode: "Forwarding format",

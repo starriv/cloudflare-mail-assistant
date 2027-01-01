@@ -5,10 +5,12 @@ import {
   createEmailDeps,
   createGlanceServiceFromConfig,
   createMaintenanceDeps,
+  createOutboundSettings,
   createV1ApiDeps,
 } from "./container";
 import { handleDashboard } from "./dashboard/router";
 import { createLogger, errorFields } from "./lib/logger";
+import { handleResendWebhook } from "./outbound/webhook";
 import { handleEmail } from "./pipeline/handle-email";
 import { runMaintenance } from "./pipeline/run-maintenance";
 
@@ -58,6 +60,9 @@ export default {
 
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/webhooks/resend") {
+      return handleResendWebhook(request, env.DB, createOutboundSettings(env));
+    }
     if (url.pathname === "/health") return Response.json({ ok: true });
     if (url.pathname === "/") {
       return new Response(null, { status: 303, headers: { Location: "/dashboard/" } });

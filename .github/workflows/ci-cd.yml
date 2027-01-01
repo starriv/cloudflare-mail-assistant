@@ -57,7 +57,7 @@ jobs:
           if grep -Eq '^(website/|package-lock\.json$|\.node-version$)' <<< "$files"; then
             echo "website=true" >> "$GITHUB_OUTPUT"
           fi
-          if grep -Eq '^(src/|web/|public/|prompts/|migrations/|wrangler\.ci\.jsonc$|package-lock\.json$|\.node-version$)' <<< "$files"; then
+          if grep -Eq '^(src/|web/|public/|prompts/|migrations/|scripts/deploy\.mjs$|wrangler\.ci\.jsonc$|package(-lock)?\.json$|\.node-version$)' <<< "$files"; then
             echo "worker=true" >> "$GITHUB_OUTPUT"
           fi
 

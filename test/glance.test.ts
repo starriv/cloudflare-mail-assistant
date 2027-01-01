@@ -443,7 +443,10 @@ describe("0002 迁移脚本与 AI 速览引擎", () => {
       devices: new D1DevicesRepository(db),
       raw: { get: async () => null, put: async () => {} },
       archive: { put: async () => {} },
-      mailer: { send: async () => ({}) } satisfies Mailer,
+      outbound: async () => ({
+        provider: "cloudflare",
+        mailer: { send: async () => ({}) } satisfies Mailer,
+      }),
       glance,
       glanceRepo,
       sender: { address: "assistant@example.com", name: "邮件助手" },

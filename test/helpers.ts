@@ -160,6 +160,7 @@ export class MemoryStore implements MessageStore {
   async save(r: MessageRecord) {
     if (this.fail) throw new Error("db down");
     this.records.set(r.id, { ...r });
+    return { threadId: r.threadId || r.id, messageId: r.messageId };
   }
   async purgeBefore(cutoff: Date) {
     let n = 0;

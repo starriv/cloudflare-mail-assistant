@@ -19,6 +19,7 @@ export interface ComposeFields {
 
 interface SavedDraft {
   id: string | null;
+  revision?: string;
   fields: ComposeFields;
   rich: boolean;
 }
@@ -117,10 +118,13 @@ export function useDraftSaver({
       attachmentIds: next.files.map((file) => file.id),
     };
     let id = known.id ?? reserved.current.id;
+    let revision: string | undefined;
     const create = async () => {
-      ({ id } = await createDraft.mutateAsync({ id, ...payload, keepalive }));
+      ({ id, revision } = await createDraft.mutateAsync({ id, ...payload, keepalive }));
     };
-    const update = () => updateDraft.mutateAsync({ id, payload, keepalive });
+    const update = async () => {
+      ({ revision } = await updateDraft.mutateAsync({ id, payload, keepalive }));
+    };
     if (known.id) {
       try {
         await update();
@@ -135,7 +139,7 @@ export function useDraftSaver({
       await create();
       if (repeated) await update();
     }
-    commit({ id, fields: next, rich: known.rich && !replacesHtml });
+    commit({ id, revision, fields: next, rich: known.rich && !replacesHtml });
     setFailures(0);
     setRejected(null);
     return id;
@@ -194,12 +198,12 @@ export function useDraftSaver({
     if (latest.current.id || !reserved.current.requested) return;
     const { id } = reserved.current;
     await running.current;
-    await deleteDraft.mutateAsync(id).catch(() => {});
+    await deleteDraft.mutateAsync({ id }).catch(() => {});
   }
 
   async function remove() {
-    const { id } = latest.current;
-    if (id) await deleteDraft.mutateAsync(id).catch(() => {});
+    const { id, revision } = latest.current;
+    if (id && revision) await deleteDraft.mutateAsync({ id, revision }).catch(() => {});
   }
 
   const dirty = !sameFields(draft.fields, fields);

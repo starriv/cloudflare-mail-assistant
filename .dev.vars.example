@@ -3,5 +3,11 @@
 # 线上不要设置；即使设置了，非 localhost 的请求也不会放行。
 # DEV_ACCESS_EMAIL=you@example.com
 
+# 启用 DEV_ACCESS_EMAIL 后，npm run dev / dev:local 会在此文件中自动补齐本地加密密钥。
+# 可选：也可用环境变量预设发信服务。看板保存的设置优先。wrangler dev 调用 Resend 会真实发送邮件。
+# OUTBOUND_PROVIDER=resend
+# RESEND_API_KEY=
+# RESEND_WEBHOOK_SECRET=
+
 # 可选：本地调试 Telegram 推送时填机器人令牌（线上用 wrangler secret put TELEGRAM_BOT_TOKEN）
 # TELEGRAM_BOT_TOKEN=123456789:AA...

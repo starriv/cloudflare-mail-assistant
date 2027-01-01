@@ -6,6 +6,7 @@ import {
   Key,
   Moon,
   Palette,
+  PaperPlaneTilt,
   type Icon as PhosphorIcon,
   Sparkle,
   Sun,
@@ -38,6 +39,7 @@ import { useUnsavedWork } from "@/lib/unsaved-work";
 import { replaceSearch, setNavigationGuard, useSearch } from "@/lib/url-state";
 import { AiSettingsPanel } from "./ai-settings-panel";
 import { ApiTokensCard, usePairingDraft } from "./api-tokens-card";
+import { OutboundFields, useOutboundDraft } from "./outbound-settings";
 import {
   type AiTab,
   applyRulesTabDefaults,
@@ -65,6 +67,7 @@ const toNumber = (v: number | null) => (v !== null && Number.isFinite(v) ? v : N
 
 const SECTION_ICONS: Record<SettingsSection, PhosphorIcon> = {
   delivery: EnvelopeSimple,
+  outbound: PaperPlaneTilt,
   ai: Sparkle,
   telegram: TelegramLogo,
   tokens: Key,
@@ -139,9 +142,10 @@ export function SettingsPage() {
   const theme = useTheme();
   const toast = useToast();
   const [confirmRetention, setConfirmRetention] = useState(false);
-  const saving = draft.saving || rulesDraft.saving;
   const search = useSearch();
   const section = parseSettingsSection(search);
+  const outbound = useOutboundDraft(section === "outbound");
+  const saving = draft.saving || rulesDraft.saving || outbound.saving;
   const aiTab = parseAiTab(search);
   const lastAiTab = useRef(aiTab);
   useEffect(() => {
@@ -149,7 +153,7 @@ export function SettingsPage() {
   }, [section, aiTab]);
   const tabRefs = useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>({});
 
-  const anyDirty = draft.dirty || rulesDraft.dirty;
+  const anyDirty = draft.dirty || rulesDraft.dirty || outbound.dirty;
   useEffect(() => {
     setNavigationGuard(anyDirty ? () => true : null);
     return () => setNavigationGuard(null);
@@ -253,7 +257,10 @@ export function SettingsPage() {
   const set = <F extends keyof Settings>(key: F, value: Settings[F]) =>
     draft.update((s) => updateSetting(s, key, value));
   const changedSections = SETTINGS_SECTIONS.filter(
-    (id) => sectionIsDirty(id, d, query.data.data) || (id === "ai" && rulesDraft.dirty),
+    (id) =>
+      sectionIsDirty(id, d, query.data.data) ||
+      (id === "ai" && rulesDraft.dirty) ||
+      (id === "outbound" && outbound.dirty),
   );
   const changedLabels = changedSections.flatMap((id) => {
     if (id !== "ai") return [t(`settings.nav.${id}`)];
@@ -295,14 +302,20 @@ export function SettingsPage() {
   ) : undefined;
 
   const combinedFeedback =
-    section === "ai" && aiTab !== "models"
+    outbound.feedback ??
+    (section === "ai" && aiTab !== "models"
       ? (rulesDraft.feedback ?? draft.feedback)
-      : (draft.feedback ?? rulesDraft.feedback);
+      : (draft.feedback ?? rulesDraft.feedback));
 
   async function handleSaveAll(confirmed = false): Promise<boolean> {
     if (saving) return false;
     if (!draft.dirty && draft.feedback) draft.clearFeedback();
     if (!rulesDraft.dirty && rulesDraft.feedback) rulesDraft.clearFeedback();
+    if (!outbound.validate()) {
+      selectSection("outbound");
+      requestAnimationFrame(() => document.getElementById("resend-api-key")?.focus());
+      return false;
+    }
 
     if (
       draft.dirty &&
@@ -341,19 +354,31 @@ export function SettingsPage() {
           if (target === "ai") selectAiTab("models");
           else if (target) selectSection(target);
         },
-        { silentSuccessToast: rulesDraft.dirty },
+        { silentSuccessToast: rulesDraft.dirty || outbound.dirty },
       );
       if (!ok) return false;
       settingsSaved = true;
     }
     if (rulesDraft.dirty) {
-      const ok = await rulesDraft.submit((errs) => {
-        selectAiTab(tabForRulesError(errs) ?? "senders");
-      });
+      const ok = await rulesDraft.submit(
+        (errs) => {
+          selectAiTab(tabForRulesError(errs) ?? "senders");
+        },
+        { silentSuccessToast: outbound.dirty },
+      );
       if (!ok) {
         if (settingsSaved) toast({ title: t("settings.partialSave"), status: "warning" });
         return false;
       }
+    }
+    if (outbound.dirty) {
+      if (!(await outbound.submit())) {
+        selectSection("outbound");
+        if (settingsSaved || rulesDraft.dirty)
+          toast({ title: t("settings.outbound.partialSave"), status: "warning" });
+        return false;
+      }
+      toast({ title: t("policy.savedToast"), status: "normal" });
     }
     return true;
   }
@@ -383,7 +408,9 @@ export function SettingsPage() {
               const hasErr =
                 id === "ai"
                   ? sectionHasError("ai", e) || Object.keys(rulesDraft.errors).length > 0
-                  : sectionHasError(id, e);
+                  : id === "outbound"
+                    ? Boolean(outbound.feedback)
+                    : sectionHasError(id, e);
               const isDirty = changedSections.includes(id);
               return (
                 <button
@@ -515,6 +542,29 @@ export function SettingsPage() {
                     )}
                   </Field>
                 </div>
+              </Tile>
+            )}
+
+            {section === "outbound" && (
+              <Tile
+                render={<section />}
+                size="f"
+                tone="white"
+                aria-labelledby="h-outbound"
+                className="gap-5"
+              >
+                <SectionHeader
+                  headingId="h-outbound"
+                  title={t("settings.nav.outbound")}
+                  description={t("settings.outbound.description")}
+                />
+                <OutboundFields
+                  form={outbound}
+                  sender={ro.senderAddress}
+                  otherChanges={
+                    draft.dirty || rulesDraft.dirty || !!pairing.name || !!pairing.pubKey
+                  }
+                />
               </Tile>
             )}
 
@@ -704,11 +754,13 @@ export function SettingsPage() {
             onDiscard={() => {
               draft.reset();
               rulesDraft.reset();
+              outbound.reset();
               requestAnimationFrame(() => tabRefs.current[section]?.focus());
             }}
             onReloadLatest={() => {
               if (draft.feedback?.kind === "conflict") draft.reloadLatest();
               if (rulesDraft.feedback?.kind === "conflict") rulesDraft.reloadLatest();
+              if (outbound.feedback?.kind === "conflict") outbound.reloadLatest();
             }}
           />
         </div>

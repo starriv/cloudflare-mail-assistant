@@ -3,6 +3,7 @@ import type { FieldErrors } from "@/features/policy/use-policy-draft";
 
 export const SETTINGS_SECTIONS = [
   "delivery",
+  "outbound",
   "ai",
   "telegram",
   "tokens",
@@ -21,6 +22,7 @@ export const DEFAULT_AI_TAB: AiTab = "models";
 
 const SECTION_FIELDS: Record<SettingsSection, readonly (keyof Settings)[]> = {
   delivery: ["immediateDelivery", "senderName"],
+  outbound: [],
   ai: [
     "classifierMode",
     "llmModel",

@@ -1,8 +1,16 @@
-import type { MailAddress, MessageRecord } from "../domain/types";
+import type { DraftRecord, MailAddress, MessageRecord } from "../domain/types";
 import { domainOf } from "../lib/address";
+import { toBase64 } from "../lib/base64";
 import type { Logger } from "../lib/logger";
 import { makeSnippet } from "../mail/thread";
-import type { Mailer, MessageStore, OutgoingAttachment, RawArchive } from "../ports";
+import {
+  type Mailer,
+  MailRejected,
+  type MessageStore,
+  type OutgoingAttachment,
+  type OutgoingMail,
+  type RawArchive,
+} from "../ports";
 import type { AttachmentsRepository } from "./attachments-repo";
 import type { DraftsRepository } from "./drafts-repo";
 import { ApiError } from "./http";
@@ -29,6 +37,8 @@ export interface SendServiceDeps {
 }
 
 export interface SendMailInput {
+  idempotencyKey?: string;
+  attempt?: { expiresAt: string; retryBinding?: string };
   from?: MailAddress;
   to: MailAddress[];
   cc?: MailAddress[];
@@ -38,7 +48,61 @@ export interface SendMailInput {
   htmlBody?: string | null;
   replyToMessageId?: string | null;
   attachmentIds?: string[];
-  draftId?: string;
+  draft?: DraftRecord;
+}
+
+export class DeliveryUnknown extends ApiError {
+  constructor(
+    readonly retryBinding: string | null,
+    status = 502,
+  ) {
+    super(
+      status,
+      status === 409 ? "CONFLICT" : "MAIL_SEND_FAILED",
+      "投递结果待确认，请先在原发信服务核查，勿切换服务或更换幂等键重发",
+      { reason: "DELIVERY_UNKNOWN" },
+    );
+  }
+}
+
+async function deliver(
+  mail: OutgoingMail,
+  deps: SendServiceDeps,
+  attempt?: SendMailInput["attempt"],
+) {
+  const { mailer } = deps;
+  const retryBinding = attempt?.retryBinding;
+  if (retryBinding && (await mailer.retryBinding?.(mail)) !== retryBinding)
+    throw new DeliveryUnknown(retryBinding, 409);
+  // 附件读取和请求指纹计算都可能耗时。投递前为上游的 15 秒超时留出余量。
+  if (attempt && !(Date.parse(attempt.expiresAt) > deps.now().getTime() + 30_000))
+    throw new DeliveryUnknown(retryBinding ?? null, 409);
+  try {
+    return await mailer.send(mail);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    deps.logger.error("outbound_mail_send_failed", {
+      error: msg,
+      toCount: Array.isArray(mail.to) ? mail.to.length : 1,
+    });
+    if (msg.includes("E_RECIPIENT_PLAN_RESTRICTED") || msg.includes("not verified")) {
+      throw new ApiError(
+        402,
+        "PLAN_RESTRICTED",
+        "当前 Cloudflare 账户未开通 Workers Paid 外部发件权限，仅允许发送到已验证地址",
+        { rawError: msg },
+      );
+    }
+    if (err instanceof MailRejected)
+      throw new ApiError(502, "MAIL_SEND_FAILED", `邮件发送失败：${msg}`);
+    // 不支持幂等或无法生成绑定时，仍需保留记录，禁止重发。
+    if (retryBinding) throw new DeliveryUnknown(retryBinding);
+    const binding =
+      mail.idempotencyKey && mailer.retryBinding
+        ? await mailer.retryBinding(mail).catch(() => null)
+        : null;
+    throw new DeliveryUnknown(binding);
+  }
 }
 
 export async function sendOutboundMail(
@@ -49,6 +113,9 @@ export async function sendOutboundMail(
     throw new ApiError(422, "VALIDATION_ERROR", "至少需要一个收件人");
   }
   const senderDomain = domainOf(deps.sender.address);
+  if (!senderDomain) {
+    throw new ApiError(503, "SERVICE_UNAVAILABLE", "无法发信：请检查 SENDER_ADDRESS");
+  }
   const from: MailAddress = input.from
     ? {
         address: input.from.address.toLowerCase(),
@@ -56,7 +123,7 @@ export async function sendOutboundMail(
       }
     : { address: deps.sender.address, name: deps.sender.name };
 
-  if (senderDomain && domainOf(from.address) !== senderDomain) {
+  if (domainOf(from.address) !== senderDomain) {
     throw new ApiError(403, "FORBIDDEN", `发件地址必须属于已配置域名 @${senderDomain}`);
   }
 
@@ -64,12 +131,14 @@ export async function sendOutboundMail(
   const id = deps.newId();
 
   let threadId = id;
+  let parentId: string | undefined;
   let inReplyTo: string | null = null;
   let references: string[] = [];
 
   if (input.replyToMessageId) {
     const parent = await deps.mailbox.get(input.replyToMessageId);
     if (parent) {
+      parentId = parent.id;
       threadId = parent.threadId || parent.id;
       if (parent.messageId) {
         const parentMsgId = ensureAngleMsgId(parent.messageId);
@@ -107,17 +176,16 @@ export async function sendOutboundMail(
     });
   }
 
-  // Cloudflare Email Service 仅允许白名单头（In-Reply-To / References）与 X-* 头；
-  // Message-ID 由平台自动生成并在 send() 返回值中带回。
+  // 两种发信通道都使用原信的 Message-ID 关联回复。
   const threadingHeaders: Record<string, string> = {
     ...(inReplyTo ? { "In-Reply-To": inReplyTo } : {}),
     ...(references.length ? { References: references.join(" ") } : {}),
   };
   const hasThreadingHeaders = Object.keys(threadingHeaders).length > 0;
 
-  let assignedMessageId: string | undefined;
-  try {
-    const sendRes = await deps.mailer.send({
+  const { messageId: assignedMessageId, resendEmailId } = await deliver(
+    {
+      idempotencyKey: input.idempotencyKey,
       from,
       to: input.to,
       ...(input.cc?.length ? { cc: input.cc } : {}),
@@ -127,24 +195,12 @@ export async function sendOutboundMail(
       ...(input.htmlBody ? { html: input.htmlBody } : {}),
       ...(hasThreadingHeaders ? { headers: threadingHeaders } : {}),
       ...(attachments.length ? { attachments } : {}),
-    });
-    assignedMessageId = sendRes?.messageId;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    deps.logger.error("outbound_mail_send_failed", { error: msg, toCount: input.to.length });
-    if (msg.includes("E_RECIPIENT_PLAN_RESTRICTED") || msg.includes("not verified")) {
-      throw new ApiError(
-        402,
-        "PLAN_RESTRICTED",
-        "当前 Cloudflare 账户未开通 Workers Paid 外部发件权限，仅允许发送到已验证地址",
-        { rawError: msg },
-      );
-    }
-    throw new ApiError(502, "MAIL_SEND_FAILED", `邮件发送失败：${msg}`);
-  }
+    },
+    deps,
+    input.attempt,
+  );
 
-  const messageId =
-    ensureAngleMsgId(assignedMessageId) || `<${id}@${senderDomain || "mail.local"}>`;
+  const messageId = ensureAngleMsgId(assignedMessageId) || `<${id}@${senderDomain}>`;
 
   // Archive outbound message in R2 as RFC 5322 MIME (including attachments)
   const rawKey = `${now.toISOString().slice(0, 10).replace(/-/g, "/")}/sent-${id}.eml`;
@@ -213,15 +269,17 @@ export async function sendOutboundMail(
   // 邮件已被投递：之后的落库与清理一律尽力而为，绝不能再抛错，
   // 否则调用方会释放幂等键，客户端用同一个 Idempotency-Key 重试会造成重复发信。
   try {
-    await deps.store.save(record);
+    const saved = await deps.store.save(record, resendEmailId, parentId);
+    Object.assign(record, saved);
   } catch (err) {
     deps.logger.error("outbound_record_save_failed", { mailId: id, error: String(err) });
   }
-  if (input.draftId) {
-    await deps.drafts.delete(input.draftId).catch((err: unknown) => {
+  const draft = input.draft;
+  if (draft) {
+    await deps.drafts.deleteIfUnchanged(draft).catch((err: unknown) => {
       deps.logger.error("outbound_draft_delete_failed", {
         mailId: id,
-        draftId: input.draftId,
+        draftId: draft.id,
         error: String(err),
       });
     });
@@ -233,7 +291,11 @@ export async function sendOutboundMail(
     }
   }
 
-  deps.logger.info("outbound_mail_sent", { mailId: id, threadId, toCount: input.to.length });
+  deps.logger.info("outbound_mail_sent", {
+    mailId: id,
+    threadId: record.threadId,
+    toCount: input.to.length,
+  });
   return record;
 }
 
@@ -270,15 +332,6 @@ function formatAddr(a: MailAddress): string {
     return `"${name.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" <${addr}>`;
   }
   return `${name} <${addr}>`;
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let bin = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.byteLength; i += chunkSize) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(bin);
 }
 
 function wrapBase64(bytes: Uint8Array): string {

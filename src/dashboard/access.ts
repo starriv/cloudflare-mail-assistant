@@ -149,7 +149,7 @@ export function normalizeTeamDomain(input: string): string {
 
 export const ACCESS_LOGOUT_PATH = "/cdn-cgi/access/logout";
 
-function readCookie(request: Request, name: string): string | null {
+export function readCookie(request: Request, name: string): string | null {
   const header = request.headers.get("cookie");
   if (!header) return null;
   for (const part of header.split(";")) {

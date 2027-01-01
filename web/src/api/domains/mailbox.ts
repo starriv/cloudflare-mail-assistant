@@ -242,13 +242,19 @@ export const mailboxApi = {
     http.get<{ items: DraftRecord[] }>("/mailbox/drafts", { signal }),
 
   createDraft: ({ keepalive, ...body }: CreateDraftInput) =>
-    http.post<DraftRecord>("/mailbox/drafts", body, { keepalive }),
+    http.post<DraftRecord & { revision: string }>("/mailbox/drafts", body, { keepalive }),
 
   updateDraft: ({ id, payload, keepalive }: UpdateDraftInput) =>
-    http.patch<DraftRecord>(`/mailbox/drafts/${encodeURIComponent(id)}`, payload, { keepalive }),
+    http.patch<DraftRecord & { revision: string }>(
+      `/mailbox/drafts/${encodeURIComponent(id)}`,
+      payload,
+      { keepalive },
+    ),
 
-  deleteDraft: (id: string) =>
-    http.delete<{ deleted: boolean }>(`/mailbox/drafts/${encodeURIComponent(id)}`),
+  deleteDraft: ({ id, revision }: { id: string; revision?: string }) =>
+    http.delete<{ deleted: boolean }>(`/mailbox/drafts/${encodeURIComponent(id)}`, {
+      headers: revision ? { "If-Match": `"${revision}"` } : undefined,
+    }),
 
   polishDraft: ({ draftId, ...body }: AiPolishInput) =>
     http.post<AiPolishResponse>(`/mailbox/drafts/${encodeURIComponent(draftId)}/ai-polish`, body),
@@ -492,8 +498,8 @@ export function useUpdateDraft() {
 export function useDeleteDraft() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => mailboxApi.deleteDraft(id),
-    onSuccess: () => {
+    mutationFn: mailboxApi.deleteDraft,
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: mailboxKeys.drafts() });
     },
   });

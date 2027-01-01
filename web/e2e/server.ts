@@ -139,15 +139,34 @@ export class MailServer {
       const existing = this.drafts.get(id);
       if (existing) return json(existing);
       const now = new Date().toISOString();
-      const draft = { cc: [], bcc: [], attachments: [], ...input(), id, updatedAt: now };
+      const draft = {
+        cc: [],
+        bcc: [],
+        attachments: [],
+        ...input(),
+        id,
+        updatedAt: now,
+        revision: crypto.randomUUID(),
+      };
       this.drafts.set(id, draft);
       return json(draft, 201);
     }
     const draftId = /^\/mailbox\/drafts\/([^/]+)$/.exec(route)?.[1];
     if (draftId && !this.drafts.has(draftId)) return json({ error: "Not found" }, 404);
-    if (draftId && method === "DELETE") return json({ deleted: this.drafts.delete(draftId) });
+    if (draftId && method === "DELETE") {
+      const match = headers.get("If-Match");
+      if (match !== null && match !== `"${this.drafts.get(draftId)?.revision}"`) {
+        return json({ error: "Draft changed" }, 412);
+      }
+      return json({ deleted: this.drafts.delete(draftId) });
+    }
     if (draftId && method === "PATCH") {
-      const draft = { ...this.drafts.get(draftId), ...input(), id: draftId };
+      const draft = {
+        ...this.drafts.get(draftId),
+        ...input(),
+        id: draftId,
+        revision: crypto.randomUUID(),
+      };
       this.drafts.set(draftId, draft);
       return json(draft);
     }

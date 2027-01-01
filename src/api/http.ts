@@ -41,7 +41,7 @@ export function apiHeaders(extra: Record<string, string> = {}): Record<string, s
     ...SECURITY_HEADERS,
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers":
-      "Authorization, Content-Type, Idempotency-Key, X-Mail-Timestamp, X-Mail-Nonce, X-Mail-Signature",
+      "Authorization, Content-Type, Idempotency-Key, If-Match, X-Mail-Timestamp, X-Mail-Nonce, X-Mail-Signature",
     "Access-Control-Expose-Headers": "X-Request-Id, X-Idempotency-Replayed",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     ...extra,

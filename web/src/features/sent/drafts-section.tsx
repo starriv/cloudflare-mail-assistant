@@ -57,7 +57,7 @@ export function DraftsSection({
   async function confirmDelete() {
     if (!confirmDraft) return;
     try {
-      await del.mutateAsync(confirmDraft.id);
+      await del.mutateAsync({ id: confirmDraft.id });
       setConfirmDraft(null);
       if (filteredItems.length === 1) setQ("");
       toast({ title: t("outbox.draftDeletedToast"), status: "normal" });

@@ -14,7 +14,7 @@
   // Workers AI：分类和摘要
   "ai": { "binding": "AI" },
 
-  // 发送摘要和回复。收件人必须是邮件路由里已验证的目标地址。
+  // 发送重点摘要和默认的主动发信。切换到 Resend 后，摘要仍使用此绑定。
   "send_email": [{ "name": "MAILER" }],
 
   // 分类记录、AI 速览快照与待办
@@ -39,6 +39,8 @@
     // 发件地址，必须在开启了邮件路由的域名下
     "SENDER_ADDRESS": "assistant@your-domain.com",
     "SENDER_NAME": "邮件助手",
+    // 网页和 API 默认发信服务。看板保存的选择优先。项目部署脚本自动初始化加密密钥。
+    "OUTBOUND_PROVIDER": "cloudflare",
     // tiered：Clairic 先提取，拿不准或后果严重时交给通用模型复核；llm / clairic：只用一种
     "CLASSIFIER_MODE": "tiered",
     // 通用模型：负责复核和写摘要

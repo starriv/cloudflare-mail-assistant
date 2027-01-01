@@ -44,11 +44,13 @@ describe("settings-sections helpers", () => {
     expect(parseSettingsSection("?section=unknown")).toBe(DEFAULT_SETTINGS_SECTION);
     expect(parseSettingsSection("?section=gateway")).toBe("ai");
     expect(parseSettingsSection("?section=ai")).toBe("ai");
+    expect(parseSettingsSection("?section=outbound")).toBe("outbound");
     expect(parseSettingsSection("?foo=1&section=tokens")).toBe("tokens");
   });
 
   it("distinguishes policy-backed sections from local/token sections", () => {
     expect(isPolicySection("delivery")).toBe(true);
+    expect(isPolicySection("outbound")).toBe(false);
     expect(isPolicySection("ai")).toBe(true);
     expect(isPolicySection("telegram")).toBe(true);
     expect(isPolicySection("system")).toBe(true);

@@ -90,6 +90,30 @@ test("a draft saved after an unconfirmed send is not sent again", async ({ page,
   expect(mail.sent).toHaveLength(1);
 });
 
+test("retrying a direct send keeps a draft edited on another device", async ({ page, mail }) => {
+  await openInbox(page, mail);
+  const editor = await compose(page, "Sent once");
+  await editor.getByLabel(/^To/).fill("mina@fabrikam.example");
+  mail.drop = /^POST .*\/send$/;
+  await editor.getByRole("button", { name: /Send/ }).click();
+  await expect(editor.getByRole("alert")).toContainText("Retrying won’t send it twice");
+  await expect(editor.getByRole("button", { name: "Saved" })).toBeVisible();
+  mail.drop = null;
+  const { id } = onlyDraft(mail);
+  const edit = await page.request.patch(`${mail.origin}/dashboard/api/mailbox/drafts/${id}`, {
+    data: { textBody: "Edited elsewhere" },
+  });
+  expect(edit.ok()).toBeTruthy();
+  const cleanup = page.waitForResponse(
+    (res) => res.request().method() === "DELETE" && DRAFT.test(res.url()),
+  );
+  await editor.getByRole("button", { name: /Send/ }).click();
+  await expect(editor).toHaveCount(0);
+  expect((await cleanup).status()).toBe(412);
+  expect(onlyDraft(mail).textBody).toBe("Edited elsewhere");
+  expect(mail.sent).toHaveLength(1);
+});
+
 test("sending during an automatic save uses that draft", async ({ page, mail }) => {
   await openInbox(page, mail);
   const editor = await compose(page, "Quick send");

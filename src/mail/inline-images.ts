@@ -1,3 +1,4 @@
+import { toBase64 } from "../lib/base64";
 import type { ParsedMailBody } from "./parse";
 
 type ImagePart = Pick<ParsedMailBody["attachments"][number], "contentId" | "mimeType" | "content">;
@@ -17,16 +18,6 @@ function rasterType(bytes: Uint8Array): string | null {
 function contentId(value: string): string {
   const id = value.trim();
   return id.startsWith("<") && id.endsWith(">") ? id.slice(1, -1) : id;
-}
-
-function base64(bytes: Uint8Array): string {
-  // A multiple of three prevents padding in the middle of the encoded image.
-  const chunk = 3 * 4096;
-  let result = "";
-  for (let i = 0; i < bytes.length; i += chunk) {
-    result += btoa(String.fromCharCode(...bytes.subarray(i, i + chunk)));
-  }
-  return result;
 }
 
 /** Only resolve references to bitmap parts of this message. MIME disposition can be absent. */
@@ -55,7 +46,7 @@ export function createInlineImageResolver(parts: readonly ImagePart[]) {
     const size = image.prefix.length + 4 * Math.ceil(image.bytes.length / 3);
     if (size > remaining) return null;
     remaining -= size;
-    image.url ??= image.prefix + base64(image.bytes);
+    image.url ??= image.prefix + toBase64(image.bytes);
     return image.url;
   };
 }
