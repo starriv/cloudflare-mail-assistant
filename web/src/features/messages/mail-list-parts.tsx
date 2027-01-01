@@ -108,11 +108,15 @@ export function MailRow({
       data-unread={!m.isRead || undefined}
       data-state={m.id === selectedId || checked ? "selected" : undefined}
       onClick={(event) => (selecting ? onToggleCheck(m.id, event.shiftKey) : onOpen(m.id))}
-      className={cn("group cursor-pointer", selecting && "select-none")}
+      aria-disabled={(selecting && pending) || undefined}
+      className={cn(
+        selecting && pending ? "cursor-wait" : "cursor-pointer",
+        selecting && "select-none",
+      )}
     >
       <TableCell
         hidden={isMobile && !selecting}
-        className="w-12 px-0"
+        className="w-12 cursor-default px-0"
         onClick={(e) => e.stopPropagation()}
       >
         {(!isMobile || selecting) && (
@@ -147,10 +151,10 @@ export function MailRow({
                 disabled={pending}
                 onClick={toggleStar}
                 className={cn(
-                  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-glaze-accent",
+                  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors outline-none enabled-hover:bg-glaze-soft-hover focus-visible:ring-2 focus-visible:ring-glaze-accent",
                   m.isStarred
-                    ? "text-amber-500 hover:text-amber-600"
-                    : "text-glaze-subtle hover:text-glaze-ink",
+                    ? "text-amber-500 enabled-hover:text-amber-600"
+                    : "text-glaze-subtle enabled-hover:text-glaze-ink",
                 )}
               >
                 <Star size={15} weight={m.isStarred ? "fill" : "bold"} aria-hidden="true" />
@@ -197,7 +201,7 @@ export function MailRow({
       <TableCell
         align="right"
         hidden={isMobile && selecting}
-        className="w-12 pl-0"
+        className={cn("w-12 pl-0", !selecting && "cursor-default")}
         onClick={(e) => {
           if (!selecting) e.stopPropagation();
         }}
@@ -243,7 +247,7 @@ export function MailRow({
               title={t("messages.delete")}
               disabled={pending}
               onClick={() => onDeleteOne(m)}
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-glaze-subtle opacity-70 transition-colors outline-none hover:bg-glaze-danger-bg hover:text-glaze-danger-fg hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-glaze-accent group-hover:opacity-100"
+              className="mail-row-delete inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-glaze-subtle transition-[background-color,color,opacity] outline-none enabled-hover:bg-glaze-danger-bg enabled-hover:text-glaze-danger-fg focus-visible:ring-2 focus-visible:ring-glaze-accent"
             >
               <Trash size={15} weight="bold" aria-hidden="true" />
             </button>

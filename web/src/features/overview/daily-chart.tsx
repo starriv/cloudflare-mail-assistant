@@ -85,7 +85,7 @@ export function DailyChart({ stats, className }: { stats: StatsResponse; classNa
                 style={{ bottom: `${(v / scale.max) * 100}%` }}
               />
             ))}
-            <div className="relative flex h-full items-stretch rounded-inner focus-within:ring-2 focus-within:ring-glaze-accent">
+            <div className="relative flex h-full items-stretch rounded-inner has-focus-visible:ring-2 has-focus-visible:ring-glaze-accent">
               {rows.map((r, i) => (
                 <div
                   key={r.day}
@@ -206,7 +206,13 @@ function DayTooltip({
         "pointer-events-none absolute top-0 z-20 w-44 max-w-full px-3.5 py-2.5 text-[12px]",
         POPUP_SURFACE,
       )}
-      style={{ left: `clamp(0px, calc(${center}% - 5.5rem), 100% - 11rem)` }}
+      style={{
+        // Keep the selected column visible when there is room beside it.
+        left:
+          center < 50
+            ? `max(0px, min(calc(${center}% + 1.25rem), 100% - 11rem))`
+            : `max(0px, calc(${center}% - 12.25rem))`,
+      }}
     >
       <div className="mb-1.5 font-glaze-display font-bold text-glaze-ink">
         {t("overview.chart.tooltipTotal", {

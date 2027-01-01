@@ -23,8 +23,8 @@ import { Checkbox, Select, type SelectOption } from "@/components/controls";
 import { SearchInput } from "@/components/search-input";
 import { Button } from "@/components/ui/button";
 import { CountBadge } from "@/components/ui/count-badge";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { CATEGORY_ORDER } from "@/lib/labels";
-import { PRESS_CLASS } from "@/lib/motion";
 import type { MailboxFilters, MailboxViewState } from "@/lib/url-state";
 import type { useMailSearch } from "./use-mail-search";
 
@@ -74,7 +74,7 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
     filters.category,
     filters.hasKeyInfo,
     filters.hasAttachments,
-    filters.unreadOnly,
+    filters.readStatus,
   ].filter(Boolean).length;
   const [showFilters, setShowFilters] = useState(false);
   const scope = [
@@ -83,6 +83,10 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
       label: t("messages.recent", { range: t(`common.range${filters.range}`) }),
     },
     filters.outcome && { field: "outcome", label: t(`domain.actions.${filters.outcome}`) },
+    filters.readStatus && {
+      field: "readStatus",
+      label: t(filters.readStatus === "unread" ? "mailbox.unreadOnly" : "mailbox.readOnly"),
+    },
   ] as const;
   function clearFilters() {
     onChange({
@@ -91,7 +95,7 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
       category: "",
       hasKeyInfo: "",
       hasAttachments: false,
-      unreadOnly: false,
+      readStatus: "",
     });
     filterToggle.current?.focus({ preventScroll: true });
   }
@@ -136,7 +140,7 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
         </div>
         <nav
           aria-label={t("mailbox.viewsAria")}
-          className="hidden max-w-full flex-wrap items-center gap-x-4 gap-y-1 lg:@min-[780px]/filters:flex @max-[1060px]/filters:basis-full @min-[1160px]/filters:gap-x-6"
+          className="hidden max-w-full flex-wrap items-center gap-1 lg:@min-[780px]/filters:flex @max-[1060px]/filters:basis-full @min-[1160px]/filters:gap-x-3"
         >
           {INBOUND_MAILBOX_VIEWS.map((v) => {
             const active = filters.view === v;
@@ -154,11 +158,8 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
                 }
                 onClick={() => !active && onChange({ view: v })}
                 className={cn(
-                  "relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-0.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-glaze-accent forced-colors:aria-[pressed=true]:outline-2",
-                  PRESS_CLASS,
-                  active
-                    ? "font-semibold text-glaze-active-icon after:absolute after:inset-x-0 after:bottom-0 after:h-[2.5px] after:rounded-full after:bg-current"
-                    : "text-glaze-muted hover:text-glaze-ink",
+                  "mail-tab inline-flex h-10 shrink-0 items-center gap-1.5 px-2 text-[13px] font-medium forced-colors:aria-[pressed=true]:outline-2",
+                  active ? "font-semibold text-glaze-active-icon" : "text-glaze-muted",
                 )}
               >
                 <Icon size={17} weight={active ? "fill" : "regular"} aria-hidden="true" />
@@ -209,7 +210,7 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
         </div>
       </div>
 
-      {(filters.range || filters.outcome) && (
+      {scope.some(Boolean) && (
         <div className="flex flex-wrap items-center gap-2">
           {scope.map(
             (item) =>
@@ -219,6 +220,7 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
                   type="button"
                   size="sm"
                   variant="soft"
+                  className="pointer-coarse:h-10"
                   aria-label={t("messages.removeScope", { label: item.label })}
                   onClick={() => {
                     onChange({ [item.field]: "" });
@@ -262,18 +264,22 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
-          <Checkbox
-            checked={filters.hasAttachments}
-            onCheckedChange={(checked) => onChange({ hasAttachments: Boolean(checked) })}
-            label={t("mailbox.hasAttachments")}
-          />
-          <Checkbox
-            checked={filters.unreadOnly}
-            onCheckedChange={(checked) => onChange({ unreadOnly: Boolean(checked) })}
-            label={t("mailbox.unreadOnly")}
-          />
-        </div>
+        <SegmentedControl<MailboxFilters["readStatus"]>
+          aria-label={t("mailbox.readStatus")}
+          value={filters.readStatus}
+          size="sm"
+          options={[
+            { value: "", label: t("mailbox.anyReadStatus") },
+            { value: "unread", label: t("mailbox.unread") },
+            { value: "read", label: t("mailbox.read") },
+          ]}
+          onValueChange={(readStatus) => onChange({ readStatus })}
+        />
+        <Checkbox
+          checked={filters.hasAttachments}
+          onCheckedChange={(checked) => onChange({ hasAttachments: Boolean(checked) })}
+          label={t("mailbox.hasAttachments")}
+        />
         {count > 0 && (
           <Button variant="ghost" size="sm" type="button" onClick={clearFilters}>
             {t("messages.clearFilters")}
@@ -292,27 +298,22 @@ export function MessageFilters({ filters, counts, onChange, search }: MessageFil
           {t("messages.collapseFilters")}
         </Button>
       </div>
-      {!showFilters &&
-        (filters.category ||
-          filters.hasKeyInfo ||
-          filters.hasAttachments ||
-          filters.unreadOnly) && (
-          <div className="flex w-full flex-wrap items-center gap-2">
-            <span className="flex-1 text-xs font-medium text-glaze-label">
-              {[
-                filters.category && t(`domain.categories.${filters.category}`),
-                filters.hasKeyInfo && t(`mailbox.keyInfoFilter.${filters.hasKeyInfo}`),
-                filters.hasAttachments && t("mailbox.hasAttachments"),
-                filters.unreadOnly && t("mailbox.unreadOnly"),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-            <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
-              {t("messages.clearFilters")}
-            </Button>
-          </div>
-        )}
+      {!showFilters && (filters.category || filters.hasKeyInfo || filters.hasAttachments) && (
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <span className="flex-1 text-xs font-medium text-glaze-label">
+            {[
+              filters.category && t(`domain.categories.${filters.category}`),
+              filters.hasKeyInfo && t(`mailbox.keyInfoFilter.${filters.hasKeyInfo}`),
+              filters.hasAttachments && t("mailbox.hasAttachments"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+          <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+            {t("messages.clearFilters")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

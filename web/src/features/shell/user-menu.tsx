@@ -63,7 +63,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
             type="button"
             title={email ? t("header.accountMenuFor", { email }) : t("header.accountMenu")}
             className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-full bg-glaze-soft text-glaze-ink transition-colors outline-none hover:bg-glaze-soft-hover focus-visible:ring-2 focus-visible:ring-glaze-accent",
+              "inline-flex cursor-pointer items-center gap-2 rounded-full bg-glaze-soft text-glaze-ink transition-colors outline-none hover:bg-glaze-soft-hover focus-visible:ring-2 focus-visible:ring-glaze-accent data-popup-open:bg-glaze-soft-hover",
               compact ? "h-9 w-9 justify-center p-0" : "h-9 justify-center px-1 lg:pr-2.5",
             )}
           >

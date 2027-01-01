@@ -33,6 +33,12 @@ describe("速览展示", () => {
     const html = renderToStaticMarkup(createElement(GlanceSummaryBanner, { report }));
     expect(html).not.toContain("<p ");
     expect(html).toContain("可略过 · 2");
+    expect(html).not.toContain("<button");
+    const withNavigation = renderToStaticMarkup(
+      createElement(GlanceSummaryBanner, { report, onJumpSection: () => {} }),
+    );
+    expect(withNavigation.match(/<button\b/g)).toHaveLength(1);
+    expect(withNavigation).toContain("可略过 · 2");
   });
   it("整天和自定义小时范围都显示正确的时间单位", () => {
     expect(formatGlanceRange(24, i18n.t)).toBe("最近 24 小时");

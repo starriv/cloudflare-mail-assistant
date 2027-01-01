@@ -5,7 +5,8 @@ import { Tile } from "@/components/ui/tile";
 import { formatGlanceRange } from "@/features/glance/format-range";
 import { resolveLocale } from "@/i18n";
 import { formatNumber, formatPercent, useDateFormat } from "@/lib/format";
-import { navigate, PAGE_PATH } from "@/lib/url-state";
+import { PAGE_PATH } from "@/lib/url-state";
+import { onOverviewLink } from "./overview-mail";
 
 export function GlanceStatusCard({ stats }: { stats: StatsResponse }) {
   const { t, i18n } = useTranslation();
@@ -22,12 +23,8 @@ export function GlanceStatusCard({ stats }: { stats: StatsResponse }) {
       <div className="flex items-center justify-between gap-2 text-[14px] font-bold text-glaze-ink">
         <a
           href={destination}
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            navigate(destination);
-          }}
-          className="text-inherit no-underline after:absolute after:inset-0 after:rounded-tile focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-glaze-accent"
+          onClick={onOverviewLink}
+          className="text-inherit no-underline outline-none after:absolute after:inset-0 after:rounded-tile after:transition-colors hover:after:bg-glaze-ink/[0.035] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-glaze-accent active:after:bg-glaze-ink/[0.06]"
         >
           {t("overview.glanceCard.title")}
         </a>

@@ -1343,9 +1343,11 @@ body > .lightbox3-overlay {
   color: var(--glaze-n0);
 }
 
-.lightbox3-overlay .lightbox3-close:hover,
-.lightbox3-overlay .lightbox3-arrow:hover {
-  background: color-mix(in srgb, var(--glaze-n0) 25%, var(--glaze-ink));
+@media (hover: hover) {
+  .lightbox3-overlay .lightbox3-close:hover,
+  .lightbox3-overlay .lightbox3-arrow:hover {
+    background: color-mix(in srgb, var(--glaze-n0) 25%, var(--glaze-ink));
+  }
 }
 
 .lightbox3-overlay .lightbox3-close:focus-visible,

@@ -97,11 +97,13 @@ export function SegmentedControlItem({
       data-slot="segmented-control-item"
       className={cn(
         'relative z-10 inline-flex grow cursor-pointer items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap select-none glaze-focus',
-        'transition-colors duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'transition-colors duration-150 data-disabled:cursor-not-allowed data-disabled:opacity-45',
+        // Inset the highlight without moving the label or the selected pill.
+        'before:absolute before:inset-x-0.5 before:inset-y-px before:-z-10 before:rounded-full motion-safe:before:transition-colors',
         size === 'sm' ? 'h-7 px-3 text-xs' : 'h-8 px-4 text-sm',
         dark
-          ? 'text-glaze-n0/75 hover:text-glaze-n0 data-active:text-glaze-n900'
-          : 'text-glaze-n700 hover:text-glaze-n900 data-active:text-glaze-n900',
+          ? 'text-glaze-n0/75 not-data-active:enabled-hover:text-glaze-n0 not-data-active:enabled-hover:before:bg-glaze-n0/12 data-active:text-glaze-n900'
+          : 'text-glaze-n700 enabled-hover:text-glaze-n900 not-data-active:enabled-hover:before:bg-glaze-n100 data-active:text-glaze-n900',
         className,
       )}
       {...props}

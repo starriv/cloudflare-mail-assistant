@@ -563,7 +563,7 @@ export function ComposeDialog({
           <Field invalid={Boolean(toError)}>
             <div className="flex flex-wrap items-center justify-between gap-x-2">
               <FieldLabel htmlFor={`${formId}-to`}>{t("mailbox.compose.toLabel")}</FieldLabel>
-              <div className="flex flex-wrap gap-x-3">
+              <div className="-me-2 flex flex-wrap gap-x-1">
                 {(!showCc || !ccInput.trim()) && (
                   <button
                     type="button"
@@ -576,7 +576,7 @@ export function ComposeDialog({
                         toRef.current?.focus();
                       } else requestAnimationFrame(() => ccRef.current?.focus());
                     }}
-                    className="min-h-9 cursor-pointer text-[12px] font-semibold text-glaze-active-icon hover:underline"
+                    className="glaze-focus min-h-9 cursor-pointer rounded-item px-2 text-xs font-semibold text-glaze-active-icon transition-colors enabled-hover:bg-glaze-soft-hover disabled:cursor-not-allowed"
                   >
                     {showCc ? t("mailbox.compose.hideCc") : t("mailbox.compose.showCc")}
                   </button>
@@ -593,7 +593,7 @@ export function ComposeDialog({
                         toRef.current?.focus();
                       } else requestAnimationFrame(() => bccRef.current?.focus());
                     }}
-                    className="min-h-9 cursor-pointer text-[12px] font-semibold text-glaze-active-icon hover:underline"
+                    className="glaze-focus min-h-9 cursor-pointer rounded-item px-2 text-xs font-semibold text-glaze-active-icon transition-colors enabled-hover:bg-glaze-soft-hover disabled:cursor-not-allowed"
                   >
                     {showBcc ? t("mailbox.compose.hideBcc") : t("mailbox.compose.showBcc")}
                   </button>
@@ -822,7 +822,7 @@ export function ComposeDialog({
                       type="button"
                       disabled={offline || busy || !!failedFiles.length || !textBody.trim()}
                       onClick={() => void handlePolish(prompt)}
-                      className="cursor-pointer rounded-full bg-glaze-pill px-2.5 py-1 text-[11.5px] font-semibold text-glaze-label transition-colors hover:bg-glaze-active-bg hover:text-glaze-active-fg disabled:cursor-not-allowed disabled:opacity-50"
+                      className="glaze-focus min-h-8 cursor-pointer rounded-full bg-glaze-pill px-2.5 py-1 text-[11.5px] font-semibold text-glaze-label transition-colors enabled-hover:bg-glaze-soft-hover enabled-hover:text-glaze-ink disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {label}
                     </button>
@@ -836,7 +836,7 @@ export function ComposeDialog({
                         resetIdempotency();
                         setUndoSnapshot(null);
                       }}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-glaze-pill px-2.5 py-1 text-[11.5px] font-semibold text-glaze-muted hover:text-glaze-ink"
+                      className="glaze-focus inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full bg-glaze-pill px-2.5 py-1 text-[11.5px] font-semibold text-glaze-label transition-colors enabled-hover:bg-glaze-soft-hover enabled-hover:text-glaze-ink disabled:cursor-not-allowed"
                     >
                       <ArrowCounterClockwise size={12} weight="bold" aria-hidden="true" />
                       {t("mailbox.compose.undoPolish")}
@@ -898,7 +898,7 @@ export function ComposeDialog({
                   <button
                     type="button"
                     aria-label={t("mailbox.compose.removeFile", { name: att.filename })}
-                    className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-glaze-label hover:bg-glaze-danger-bg hover:text-glaze-danger-fg"
+                    className="glaze-focus inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-glaze-label transition-colors enabled-hover:bg-glaze-danger-bg enabled-hover:text-glaze-danger-fg disabled:cursor-not-allowed"
                     onClick={() => {
                       setAttachments((prev) => prev.filter((x) => x.id !== att.id));
                       setDialogNotice(null);

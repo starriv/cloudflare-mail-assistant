@@ -43,6 +43,7 @@ export interface V1MessageQuery {
   hasAttachments?: boolean;
   importance?: Importance;
   unreadOnly?: boolean;
+  readOnly?: boolean;
   hasKeyInfo?: KeyInfoField;
   threadId?: string;
   q?: string;
@@ -162,9 +163,10 @@ export class D1MailboxRepository implements MailboxRepository {
       where.push("importance = ?");
       binds.push(query.importance);
     }
-    // 已发送邮件保存时即为已读，未读过滤对 outbound / sent 视图无意义
-    if (query.unreadOnly && query.view !== "sent" && query.direction !== "outbound") {
-      where.push("is_read = 0");
+    // 已发送邮件保存时即为已读，阅读状态过滤只用于收件。
+    if (query.view !== "sent" && query.direction !== "outbound") {
+      if (query.unreadOnly) where.push("is_read = 0");
+      else if (query.readOnly) where.push("is_read = 1");
     }
     if (query.hasKeyInfo) {
       where.push(`json_extract(key_info, '$.${query.hasKeyInfo}') IS NOT NULL`);

@@ -38,6 +38,7 @@ const V1MessageQuerySchema = z.object({
     .catch(undefined),
   importance: z.enum(IMPORTANCE).optional().catch(undefined),
   unreadOnly: enabledFilter,
+  readOnly: enabledFilter,
   hasAttachments: enabledFilter,
   hasKeyInfo: z.enum(KEY_INFO_FIELDS).optional().catch(undefined),
   threadId: z.string().trim().min(1).max(255).optional().catch(undefined),
@@ -72,7 +73,8 @@ export function parseV1MessageQuery(params: URLSearchParams): V1MessageQuery {
   if (q.category) out.category = q.category;
   if (q.importance) out.importance = q.importance;
   if (q.hasAttachments) out.hasAttachments = true;
-  if (q.unreadOnly) out.unreadOnly = q.unreadOnly;
+  if (q.unreadOnly) out.unreadOnly = true;
+  else if (q.readOnly) out.readOnly = true;
   if (q.hasKeyInfo) out.hasKeyInfo = q.hasKeyInfo;
   if (q.threadId) out.threadId = q.threadId;
   if (q.q) out.q = q.q;

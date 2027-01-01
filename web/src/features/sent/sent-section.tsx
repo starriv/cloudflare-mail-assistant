@@ -12,7 +12,6 @@ import { SelectionBar } from "@/features/messages/selection-bar";
 import { useMailAction } from "@/features/messages/use-mail-action";
 import { useMailSearch } from "@/features/messages/use-mail-search";
 import { useMailSelection } from "@/features/messages/use-mail-selection";
-import { PRESS_CLASS } from "@/lib/motion";
 import { hasActiveOutboxFilters, type OutboxFilters, type OutboxViewState } from "@/lib/url-state";
 import { SentTable } from "./sent-table";
 
@@ -84,11 +83,10 @@ export function SentSection({
                 aria-pressed={isCurrent}
                 onClick={() => !isCurrent && onChange({ view: v })}
                 className={cn(
-                  "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[13px] sm:px-3.5 font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-glaze-accent forced-colors:aria-[pressed=true]:outline-2",
-                  PRESS_CLASS,
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] sm:px-3.5 font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-glaze-accent forced-colors:aria-[pressed=true]:outline-2",
                   isCurrent
-                    ? "bg-glaze-active-bg text-glaze-active-fg"
-                    : "bg-glaze-pill text-glaze-label hover:bg-glaze-line/70 hover:text-glaze-ink",
+                    ? "cursor-default bg-glaze-active-bg text-glaze-active-fg"
+                    : "cursor-pointer bg-glaze-pill text-glaze-label hover:bg-glaze-soft-hover hover:text-glaze-ink",
                 )}
               >
                 <span>{t(`outbox.views.${v}`)}</span>

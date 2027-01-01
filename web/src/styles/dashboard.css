@@ -10,6 +10,23 @@
   cursor: pointer;
   user-select: none;
 
+  &:focus-visible {
+    /* The disclosure clips its children while expanding. */
+    outline: 2px solid var(--glaze-accent-700);
+    outline-offset: -2px;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: color-mix(in oklab, var(--glaze-n100) 70%, transparent);
+      color: var(--glaze-n900);
+    }
+  }
+
+  &:active {
+    background-color: var(--glaze-n100);
+  }
+
   &::-webkit-details-marker {
     display: none;
   }
@@ -46,6 +63,12 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .glaze-disclosure > summary {
+    transition:
+      background-color var(--glaze-dur-fast),
+      color var(--glaze-dur-fast);
+  }
+
   .glaze-disclosure > summary::before {
     transition: rotate var(--glaze-dur-fast) var(--glaze-ease-crisp);
   }

@@ -31,8 +31,7 @@ interface AssistantProps {
 }
 
 const tabClass = cn(
-  "glaze-focus relative inline-flex min-h-11 grow cursor-pointer items-center justify-center gap-1.5 rounded-inner px-1 text-xs font-medium whitespace-nowrap text-glaze-muted transition-colors hover:text-glaze-ink data-active:font-semibold data-active:text-glaze-ink",
-  "data-active:after:absolute data-active:after:inset-x-2 data-active:after:bottom-0 data-active:after:h-0.5 data-active:after:rounded-full data-active:after:bg-glaze-ink",
+  "mail-tab inline-flex min-h-11 grow items-center justify-center gap-1.5 px-1 text-xs font-medium whitespace-nowrap text-glaze-muted data-active:font-semibold data-active:text-glaze-ink",
   "@min-[400px]:grow-0 @min-[400px]:px-3 @min-[400px]:text-[13px]",
 );
 
@@ -207,14 +206,14 @@ function AnalysisPanel({ m, facts }: { m: V1MessageDetailDto; facts: [string, st
       {m.direction === "inbound" && (
         <div className="text-xs leading-5 text-glaze-muted">
           {steps.length ? (
-            <details className="glaze-disclosure min-w-0">
-              <summary className="min-h-6 rounded-sm outline-none hover:text-glaze-ink focus-visible:ring-2 focus-visible:ring-glaze-accent focus-visible:ring-inset">
+            <details className="glaze-disclosure -mx-2 min-w-0">
+              <summary className="min-h-8 rounded-item px-2 py-1">
                 {result}
                 <span className="ms-auto shrink-0 font-medium text-glaze-label @max-[400px]:sr-only">
                   {t("messages.detail.traceToggle", { count: steps.length })}
                 </span>
               </summary>
-              <ol className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0 text-[13px]">
+              <ol className="m-0 mt-2 flex list-none flex-col gap-1.5 px-2 text-[13px]">
                 {steps.map((st, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: step order is fixed
                   <li key={i} className="flex flex-wrap items-center gap-2">
@@ -344,7 +343,7 @@ function ReplyPanel({
               type="button"
               disabled={aiDraft.isPending}
               onClick={() => void generate(prompt)}
-              className="glaze-focus min-h-8 cursor-pointer rounded-full border border-glaze-divider px-2 py-1 text-xs font-medium text-glaze-ink transition-colors hover:border-glaze-border hover:bg-glaze-soft disabled:opacity-50 @min-[360px]:px-3 @max-[520px]:grow"
+              className="glaze-focus min-h-8 cursor-pointer rounded-full border border-glaze-divider px-2 py-1 text-xs font-medium text-glaze-ink transition-colors enabled-hover:border-glaze-border enabled-hover:bg-glaze-soft disabled:cursor-not-allowed disabled:opacity-50 @min-[360px]:px-3 @max-[520px]:grow"
             >
               {label}
             </button>
@@ -369,10 +368,10 @@ function ReplyPanel({
                 aria-pressed={tone === tn}
                 onClick={() => setTone(tn)}
                 className={cn(
-                  "glaze-focus min-h-7 grow cursor-pointer rounded-full px-2 text-xs font-medium transition-colors disabled:opacity-60 @min-[360px]:px-2.5",
+                  "glaze-focus min-h-7 grow rounded-full px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 @min-[360px]:px-2.5",
                   tone === tn
-                    ? "bg-glaze-popup text-glaze-ink shadow-xs"
-                    : "text-glaze-label hover:text-glaze-ink",
+                    ? "cursor-default bg-glaze-popup text-glaze-ink shadow-xs"
+                    : "cursor-pointer text-glaze-label enabled-hover:bg-glaze-soft-hover enabled-hover:text-glaze-ink",
                 )}
               >
                 {t(`mailbox.aiReply.tones.${tn}`)}
@@ -502,7 +501,7 @@ function FeedbackPanel({
             <label
               key={val}
               htmlFor={radioId}
-              className="flex min-h-7 min-w-0 cursor-pointer items-center gap-2 text-[13px] text-glaze-ink pointer-coarse:min-h-11"
+              className="flex -mx-2 min-h-8 min-w-0 cursor-pointer items-center gap-2 rounded-item px-2 py-1 text-[13px] text-glaze-ink transition-colors has-disabled:cursor-not-allowed has-disabled:opacity-60 field-hover:bg-glaze-soft pointer-coarse:min-h-11"
             >
               <input
                 id={radioId}
@@ -511,7 +510,7 @@ function FeedbackPanel({
                 value={val}
                 checked={ruleScope === val}
                 onChange={() => setRuleScope(val)}
-                className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-glaze-ink"
+                className="size-3.5 shrink-0 cursor-[inherit] accent-glaze-ink"
               />
               <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
             </label>

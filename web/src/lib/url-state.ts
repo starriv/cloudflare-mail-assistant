@@ -295,7 +295,7 @@ export interface MailboxViewState {
   category: Category | "unclassified" | "";
   hasAttachments: boolean;
   hasKeyInfo: KeyInfoField | "";
-  unreadOnly: boolean;
+  readStatus: "unread" | "read" | "";
   id: string;
 }
 
@@ -322,7 +322,7 @@ export function parseMailboxState(search: string): MailboxViewState {
     category: oneOf([...CATEGORIES, "unclassified"] as const, p.get("category")),
     hasAttachments: p.get("hasAttachments") === "1",
     hasKeyInfo: oneOf(KEY_INFO_FIELDS, p.get("hasKeyInfo")),
-    unreadOnly: p.get("unreadOnly") === "1",
+    readStatus: p.get("unreadOnly") === "1" ? "unread" : p.get("readOnly") === "1" ? "read" : "",
     id: p.get("id") ?? "",
   };
 }
@@ -336,7 +336,8 @@ export function serializeMailboxState(s: MailboxViewState): string {
   if (s.category) p.set("category", s.category);
   if (s.hasAttachments) p.set("hasAttachments", "1");
   if (s.hasKeyInfo) p.set("hasKeyInfo", s.hasKeyInfo);
-  if (s.unreadOnly) p.set("unreadOnly", "1");
+  if (s.readStatus === "unread") p.set("unreadOnly", "1");
+  if (s.readStatus === "read") p.set("readOnly", "1");
   if (s.id) p.set("id", s.id);
   const qs = p.toString();
   return qs ? `?${qs}` : "";
@@ -344,7 +345,7 @@ export function serializeMailboxState(s: MailboxViewState): string {
 
 export function hasActiveMailboxFilters(f: MailboxFilters): boolean {
   return Boolean(
-    f.range || f.outcome || f.q || f.category || f.hasAttachments || f.hasKeyInfo || f.unreadOnly,
+    f.range || f.outcome || f.q || f.category || f.hasAttachments || f.hasKeyInfo || f.readStatus,
   );
 }
 

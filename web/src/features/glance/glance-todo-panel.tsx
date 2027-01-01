@@ -1,10 +1,4 @@
-import {
-  ArrowCounterClockwise,
-  ArrowSquareOut,
-  CheckCircle,
-  CheckSquare,
-  X,
-} from "@phosphor-icons/react";
+import { ArrowCounterClockwise, CheckCircle, CheckSquare, X } from "@phosphor-icons/react";
 import type { GlanceTodoDto, GlanceTodoStatus } from "@server/api/contract";
 import { cn } from "cn";
 import { useMemo, useRef, useState } from "react";
@@ -15,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { HueTag } from "@/components/ui/hue-tag";
 import { Tile } from "@/components/ui/tile";
 import { useToast } from "@/components/ui/toast";
+import { GlanceSourceButton } from "./glance-source-button";
 
 export interface GlanceTodoPanelProps {
   todos: GlanceTodoDto[];
@@ -199,7 +194,7 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                       aria-label={`${t("glance.todo.dismiss")} · ${todo.title}`}
                       disabled={patchTodo.isPending}
                       onClick={() => void updateStatus(todo, "dismissed")}
-                      className="shrink-0 px-2 text-glaze-muted hover:text-glaze-ink"
+                      className="px-2 text-glaze-muted"
                     >
                       <X className="max-sm:hidden" size={13} weight="bold" aria-hidden="true" />
                       {t("glance.todo.dismiss")}
@@ -212,7 +207,7 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                       aria-label={`${t("glance.todo.reopen")} · ${todo.title}`}
                       disabled={patchTodo.isPending}
                       onClick={() => void updateStatus(todo, "open")}
-                      className="shrink-0 px-2 text-glaze-muted hover:text-glaze-ink"
+                      className="px-2 text-glaze-muted"
                     >
                       <ArrowCounterClockwise
                         className="max-sm:hidden"
@@ -228,15 +223,7 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                 {validSources.length > 1 && (
                   <div className="flex flex-wrap gap-1.5 pl-7">
                     {validSources.map((src) => (
-                      <button
-                        key={src.id}
-                        type="button"
-                        onClick={() => onOpenMessage(src.id)}
-                        title={src.subject || t("common.noSubject")}
-                        className="inline-flex min-h-7 max-w-full cursor-pointer items-center gap-1 rounded-full bg-glaze-card px-2.5 py-0.5 text-[11.5px] text-glaze-ink hover:bg-glaze-active-bg"
-                      >
-                        <span className="truncate">{src.subject || t("common.noSubject")}</span>
-                      </button>
+                      <GlanceSourceButton key={src.id} source={src} onOpenMessage={onOpenMessage} />
                     ))}
                   </div>
                 )}
@@ -267,17 +254,11 @@ export function GlanceTodoPanel({ todos, onOpenMessage }: GlanceTodoPanelProps) 
                     </div>
 
                     {singleSource && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenMessage(singleSource.id)}
-                        title={singleSource.subject || t("common.noSubject")}
-                        className="inline-flex min-h-7 max-w-full cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[12px] font-medium text-glaze-muted hover:text-glaze-active-fg"
-                      >
-                        <ArrowSquareOut size={12} weight="bold" aria-hidden="true" />
-                        <span className="min-w-0 truncate">
-                          {singleSource.subject || t("glance.viewMail")}
-                        </span>
-                      </button>
+                      <GlanceSourceButton
+                        source={singleSource}
+                        onOpenMessage={onOpenMessage}
+                        standalone
+                      />
                     )}
                   </div>
                 )}

@@ -153,6 +153,9 @@ test("a saved AI reply checks Reply-To again before sending from Drafts", async 
   await expect(hint).toContainText(invoice.fromAddress);
   await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toHaveCount(0);
+  // Closing the editor steps back in history after it leaves the DOM.
+  // A full navigation before that step completes can be cancelled by Chromium.
+  await page.waitForFunction(() => !history.state?.layer);
   reopening = true;
   const send = editor.getByRole("button", { name: "Send", exact: true });
   try {

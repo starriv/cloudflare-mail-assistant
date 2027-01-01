@@ -116,7 +116,7 @@ export function NumberFieldUnit({ className, ...props }: React.ComponentProps<'s
 }
 
 const STEP_BUTTON =
-  'glaze-hit-area inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-glaze-raised text-glaze-n900 shadow-glaze-subtle hover:bg-glaze-n50 disabled:opacity-40'
+  'glaze-hit-area glaze-focus inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-glaze-raised text-glaze-n900 shadow-glaze-subtle enabled-hover:bg-glaze-n50 disabled:opacity-40 data-disabled:pointer-events-none data-disabled:opacity-40'
 
 export function NumberFieldDecrement({
   className,

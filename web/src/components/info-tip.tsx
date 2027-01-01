@@ -12,7 +12,7 @@ export function InfoTip({ label, children }: { label?: string; children: React.R
           <button
             type="button"
             aria-label={label ?? t("common.info")}
-            className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-glaze-subtle transition-colors outline-none hover:bg-glaze-pill hover:text-glaze-ink focus-visible:ring-2 focus-visible:ring-glaze-accent"
+            className="glaze-hit-area inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-glaze-subtle [--glaze-hit-size:32px] transition-colors outline-none hover:bg-glaze-pill hover:text-glaze-ink focus-visible:ring-2 focus-visible:ring-glaze-accent data-popup-open:bg-glaze-pill data-popup-open:text-glaze-ink"
           >
             <Info size={14} weight="bold" aria-hidden="true" />
           </button>

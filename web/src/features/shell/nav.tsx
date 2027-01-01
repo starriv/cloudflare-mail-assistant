@@ -90,7 +90,7 @@ export function NavList({ current, onInstall }: { current: Page; onInstall: () =
             tooltip={badgeLabel ? `${label} · ${badgeLabel}` : label}
             aria-label={!isMobile && state === "collapsed" ? label : undefined}
             aria-description={badgeLabel || undefined}
-            title={badgeLabel || undefined}
+            title={state === "expanded" && badgeLabel ? badgeLabel : undefined}
             active={active}
             size="lg"
             onClick={(e) =>

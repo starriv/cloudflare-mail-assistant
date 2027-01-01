@@ -122,7 +122,7 @@ export function SenderRules({ rules, hits, errors, onChange }: SenderRulesProps)
                       aria-label={t("rules.moveUp", { label })}
                       disabled={i === 0}
                       onClick={() => move(i, -1)}
-                      className="h-8 w-8"
+                      className="size-8 pointer-coarse:size-10"
                     >
                       <ArrowUp aria-hidden="true" size={14} weight="bold" />
                     </Button>
@@ -133,7 +133,7 @@ export function SenderRules({ rules, hits, errors, onChange }: SenderRulesProps)
                       aria-label={t("rules.moveDown", { label })}
                       disabled={i === rules.length - 1}
                       onClick={() => move(i, 1)}
-                      className="h-8 w-8"
+                      className="size-8 pointer-coarse:size-10"
                     >
                       <ArrowDown aria-hidden="true" size={14} weight="bold" />
                     </Button>
@@ -149,7 +149,7 @@ export function SenderRules({ rules, hits, errors, onChange }: SenderRulesProps)
                           focusRule(rules[i + 1] ?? rules[i - 1]);
                         }
                       }}
-                      className="h-8 w-8 text-glaze-subtle hover:text-glaze-danger-fg"
+                      className="size-8 text-glaze-subtle enabled-hover:bg-glaze-danger-bg enabled-hover:text-glaze-danger-fg pointer-coarse:size-10"
                     >
                       <Trash aria-hidden="true" size={14} weight="bold" />
                     </Button>

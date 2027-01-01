@@ -48,12 +48,14 @@ function ModelField({
   const input = useRef<HTMLInputElement>(null);
   return (
     <Field invalid={Boolean(error)} className="min-w-0">
-      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-2">
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
         {value !== defaultValue && (
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             type="button"
-            className="min-h-7 cursor-pointer text-xs font-semibold text-glaze-active-icon hover:underline"
+            className="px-2 font-semibold text-glaze-active-icon"
             aria-label={t("settings.restoreModelLabel", { label })}
             onClick={() => {
               onChange(defaultValue);
@@ -61,7 +63,7 @@ function ModelField({
             }}
           >
             {t("settings.restoreModel")}
-          </button>
+          </Button>
         )}
       </div>
       <Input

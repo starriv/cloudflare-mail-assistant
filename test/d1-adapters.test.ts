@@ -92,9 +92,46 @@ describe("D1 adapters (real SQLite)", () => {
 
     const stats = await repo.stats(new Date("2026-11-29T00:00:00.000Z"), 480);
     expect(stats.total).toBe(4);
+    expect(stats.unread).toBe(3);
     expect(stats.byAction).toEqual({ forward: 1, inbox: 2, quarantine: 1 });
     expect(stats.glanceSummary.openTodos).toBe(0);
     expect(stats.glanceSummary.status).toBe("idle");
+  });
+
+  it("总览阅读状态与同一时段的全部收件筛选一致，重点可跨已读和未读", async () => {
+    const db = createSqliteD1();
+    const store = new D1MessageStore(db);
+    const repo = new D1DashboardRepository(db);
+    const mailbox = new D1MailboxRepository(db);
+    const now = new Date("2026-12-01T08:00:00.000Z");
+    const since = new Date("2026-11-30T08:00:00.000Z");
+    const list = async (filters: string) => {
+      const params = new URLSearchParams(`view=all&direction=inbound&range=1d&${filters}`);
+      const page = await mailbox.list(parseV1MessageQuery(params), now);
+      return page.items.map((m) => m.id).sort();
+    };
+    expect(await repo.stats(since, 0)).toMatchObject({ total: 0, unread: 0 });
+    await store.save(makeRecord("archived", { action: "forward", archivedAt: now.toISOString() }));
+    await store.save(
+      makeRecord("snoozed", { snoozedUntil: "2026-12-02T00:00:00.000Z", isRead: true }),
+    );
+    await store.save(makeRecord("priority", { action: "forward", isRead: true }));
+    await store.save(makeRecord("blocked", { action: "quarantine" }));
+    await store.save(makeRecord("old", { receivedAt: "2026-11-30T07:59:59.999Z" }));
+    await store.save(makeRecord("deleted", { deletedAt: now.toISOString() }));
+    await store.save(makeRecord("sent", { direction: "outbound", action: "sent", isRead: true }));
+
+    const stats = await repo.stats(since, 0);
+    expect(stats).toMatchObject({ total: 4, unread: 2, byAction: { forward: 2 } });
+    expect(await list("unreadOnly=1")).toEqual(["archived", "blocked"]);
+    expect(await list("readOnly=1")).toEqual(["priority", "snoozed"]);
+    expect(await list("readOnly=true&outcome=forward")).toEqual(["priority"]);
+    expect(await list("unreadOnly=0&readOnly=false")).toHaveLength(stats.total);
+    expect(await list("readOnly=1&unreadOnly=1")).toEqual(["archived", "blocked"]);
+
+    await mailbox.patch("archived", { isRead: true }, now);
+    expect(await repo.stats(since, 0)).toMatchObject({ total: 4, unread: 1 });
+    expect(await list("readOnly=1")).toEqual(["archived", "priority", "snoozed"]);
   });
 
   it("purgeBefore 清理过期未标星收件并保留未到期记录", async () => {

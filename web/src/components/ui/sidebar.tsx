@@ -569,8 +569,8 @@ function menuButtonClass(active: boolean, iconRail: boolean, size: SidebarMenuBu
       ? 'mx-auto h-10 w-10 justify-center p-0 [&>:not(:first-child)]:sr-only'
       : cn('gap-2.5 px-3', MENU_BUTTON_SIZE[size]),
     active
-      ? 'cursor-pointer bg-glaze-accent-50 text-glaze-accent-900 [&>svg:first-child]:text-glaze-accent-700'
-      : 'cursor-pointer text-glaze-n700 hover:bg-glaze-n25 hover:text-glaze-n900 [&>svg:first-child]:text-glaze-n600 hover:[&>svg:first-child]:text-glaze-n900',
+      ? 'cursor-pointer bg-glaze-accent-50 text-glaze-accent-900 hover:bg-glaze-accent-100 [&>svg:first-child]:text-glaze-accent-700'
+      : 'cursor-pointer text-glaze-n700 hover:bg-glaze-n50 hover:text-glaze-n900 [&>svg:first-child]:text-glaze-n600 hover:[&>svg:first-child]:text-glaze-n900',
   )
 }
 
@@ -634,9 +634,9 @@ export function SidebarMenuAction({ showOnHover = false, className, ...props }: 
       type="button"
       data-slot="sidebar-menu-action"
       className={cn(
-        'glaze-hit-area [--glaze-hit-size:32px] inline-flex h-6.5 w-6.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-glaze-n500 transition-opacity outline-none',
+        'glaze-hit-area glaze-focus [--glaze-hit-size:32px] inline-flex h-6.5 w-6.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-glaze-n500 transition-[color,background-color,opacity] outline-none',
         'hover:bg-glaze-n100 hover:text-glaze-n900 data-popup-open:bg-glaze-n100 data-popup-open:text-glaze-n900 data-popup-open:opacity-100',
-        showOnHover && 'opacity-0 group-hover/menu-item:opacity-100 focus-visible:opacity-100',
+        showOnHover && '[@media(hover:hover)]:opacity-0 group-hover/menu-item:opacity-100 focus-visible:opacity-100',
         className,
       )}
       {...props}
@@ -712,8 +712,8 @@ export function SidebarMenuSubButton({
         'before:size-1.5 before:shrink-0 before:rounded-full before:transition-colors has-[>svg:first-child]:before:hidden',
         size === 'sm' ? 'h-8 text-xs' : 'h-8.5 text-xs',
         active
-          ? 'bg-glaze-accent-50 text-glaze-accent-900 before:bg-glaze-accent-700 [&>svg:first-child]:text-glaze-accent-700'
-          : 'text-glaze-n700 before:bg-glaze-n300 hover:bg-glaze-n25 hover:text-glaze-n900 hover:before:bg-glaze-n500 [&>svg:first-child]:text-glaze-n600 hover:[&>svg:first-child]:text-glaze-n900',
+          ? 'bg-glaze-accent-50 text-glaze-accent-900 before:bg-glaze-accent-700 enabled-hover:bg-glaze-accent-100 [&>svg:first-child]:text-glaze-accent-700'
+          : 'text-glaze-n700 before:bg-glaze-n300 enabled-hover:bg-glaze-n50 enabled-hover:text-glaze-n900 enabled-hover:before:bg-glaze-n500 [&>svg:first-child]:text-glaze-n600 enabled-hover:[&>svg:first-child]:text-glaze-n900',
         className,
       ),
       ...props,

@@ -19,6 +19,7 @@ export function SearchInput({
         <InputGroupAddon align="inline-end">
           <InputGroupButton
             aria-label={t("messages.clearSearch")}
+            disabled={props.disabled || props.readOnly}
             onClick={() => {
               onClear();
               ref.current?.focus();

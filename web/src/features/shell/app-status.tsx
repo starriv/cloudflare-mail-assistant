@@ -81,7 +81,7 @@ export function AppStatus() {
         <>
           <button
             type="button"
-            className="min-h-11 min-w-11 cursor-pointer px-1 font-semibold underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-60"
+            className="glaze-focus min-h-11 min-w-11 cursor-pointer rounded-item px-1 font-semibold underline underline-offset-4 enabled-hover:decoration-2 disabled:cursor-not-allowed disabled:opacity-60"
             disabled={busy || dirty}
             onClick={applyUpdate}
           >
@@ -90,10 +90,14 @@ export function AppStatus() {
           <button
             type="button"
             aria-label={t("pwa.later")}
-            className="-mr-2 grid size-11 shrink-0 cursor-pointer place-items-center"
+            className="glaze-focus group/dismiss -mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full"
             onClick={hideUpdate}
           >
-            <X size={16} aria-hidden="true" />
+            <X
+              size={16}
+              aria-hidden="true"
+              className="box-content rounded-full p-2 transition-colors group-hover/dismiss:bg-glaze-active-fg/10"
+            />
           </button>
         </>
       )}

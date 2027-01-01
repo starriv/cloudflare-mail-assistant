@@ -44,6 +44,7 @@ const record: MessageRecord = {
 
 const stats: Stats = {
   total: 1,
+  unread: 1,
   byAction: { forward: 1, inbox: 0, quarantine: 0 },
   byCategory: [{ category: "personal", count: 1 }],
   byPath: [{ path: "clairic+llm", count: 1 }],
@@ -289,8 +290,7 @@ describe("handleDashboard", () => {
   it("统计按范围和时区查询", async () => {
     const { deps, calls } = makeDeps();
     const res = await handleDashboard(await authedRequest("/dashboard/api/stats?range=1d"), deps);
-    const body = (await res?.json()) as { range: string; total: number };
-    expect(body).toMatchObject({ range: "1d", total: 1 });
+    expect(await res?.json()).toMatchObject({ range: "1d", total: 1, unread: 1 });
     expect(calls.since?.toISOString()).toBe("2026-11-29T12:00:00.000Z");
     expect(calls.offset).toBe(480);
   });

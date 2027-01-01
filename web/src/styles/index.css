@@ -3,6 +3,24 @@
 @import "./mail-list.css";
 @import "./compose-button.css";
 
+/* Native controls and Base UI expose disabled state in different ways. */
+@custom-variant enabled-hover {
+  @media (hover: hover) {
+    &:hover:where(:not(:disabled, [data-disabled], [aria-disabled="true"])) {
+      @slot;
+    }
+  }
+}
+
+/* Grouped fields share a surface with the input and its auxiliary buttons. */
+@custom-variant field-hover {
+  @variant enabled-hover {
+    &:where(:not(:focus-within, [data-popup-open], :has(input:disabled))) {
+      @slot;
+    }
+  }
+}
+
 /* Dashboard roles use Glaze's theme-aware palette, including inside floating panels. */
 @theme inline {
   --color-glaze-card: var(--glaze-n0);

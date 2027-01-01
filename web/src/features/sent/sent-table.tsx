@@ -85,7 +85,7 @@ export function SentTable({
                       .join(" · ")}
                     aria-pressed={selecting ? selection.checkedIds.has(m.id) : undefined}
                     disabled={selecting && selection.pending}
-                    className="min-h-7 min-w-0 flex-1 cursor-pointer truncate rounded-md text-left text-[14px] font-semibold text-glaze-ink transition-colors outline-none hover:text-glaze-active-icon focus-visible:ring-2 focus-visible:ring-glaze-accent"
+                    className="min-h-7 min-w-0 flex-1 cursor-pointer truncate rounded-md text-left text-[14px] font-semibold text-glaze-ink transition-colors outline-none enabled-hover:text-glaze-active-icon focus-visible:ring-2 focus-visible:ring-glaze-accent"
                   >
                     <MailMatch text={subject} keyword={keyword} />
                   </button>

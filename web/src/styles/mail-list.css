@@ -1,3 +1,58 @@
+/* The inset highlight leaves room for the selection line without shrinking
+   the hit area of the inbox, outbox and reader tabs. */
+.mail-tab {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--radius-item);
+  cursor: pointer;
+}
+
+.mail-tab::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0.25rem 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mail-tab {
+    transition: color var(--glaze-dur-fast);
+  }
+
+  .mail-tab::before {
+    transition: background-color var(--glaze-dur-fast);
+  }
+}
+
+.mail-tab:focus-visible {
+  outline: 2px solid var(--glaze-accent-700);
+  outline-offset: -2px;
+}
+
+.mail-tab:is([aria-selected="true"], [aria-pressed="true"]) {
+  cursor: default;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto 0.375rem 0;
+    border-bottom: 2px solid currentColor;
+    border-radius: inherit;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mail-tab:enabled:not([aria-selected="true"], [aria-pressed="true"]):hover {
+    color: var(--glaze-n900);
+
+    &::before {
+      background-color: var(--glaze-n25);
+    }
+  }
+}
+
 /* Use the space left after the sidebar and tile padding, including at high zoom. */
 [data-slot="table-container"]:has(> [data-mailbox]) {
   container: mailbox / inline-size;
@@ -107,23 +162,29 @@
   }
 }
 
+/* Preserve unread/selected distinctions when highlighting a row. */
+[data-mailbox] tbody tr {
+  --mail-row-bg: transparent;
+  background-color: var(--mail-row-bg);
+}
+
 @media (width >= 1024px) {
   [data-mailbox="inbox"] tbody tr[data-unread]:not([data-state]) {
-    background-color: color-mix(in oklab, var(--glaze-accent-50) 55%, transparent);
+    --mail-row-bg: color-mix(in oklab, var(--glaze-accent-50) 55%, transparent);
+  }
+}
+
+[data-mailbox] tbody tr[data-state="selected"] {
+  --mail-row-bg: var(--glaze-accent-100);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-mailbox] tbody tr:not([aria-disabled="true"]):hover {
+    background-color: color-mix(in oklab, var(--mail-row-bg) 94%, var(--glaze-n900));
   }
 
-  [data-mailbox="inbox"] tbody tr[data-state="selected"] {
-    background-color: var(--glaze-accent-100);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    [data-mailbox="inbox"] tbody tr:not([data-state]):hover {
-      background-color: var(--glaze-accent-50);
-    }
-
-    [data-mailbox="inbox"] tbody tr:not(:hover, :focus-within) td:last-child button {
-      opacity: 0;
-    }
+  [data-mailbox] tbody tr:not(:hover, :focus-within) .mail-row-delete {
+    opacity: 0;
   }
 }
 

@@ -1,8 +1,8 @@
 import { Sparkle } from "@phosphor-icons/react";
 import type { GlanceReport } from "@server/api/contract";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { HueTag } from "@/components/ui/hue-tag";
-import { PRESS_CLASS } from "@/lib/motion";
 
 export interface GlanceSummaryBannerProps {
   report: GlanceReport;
@@ -11,13 +11,19 @@ export interface GlanceSummaryBannerProps {
 
 export function GlanceSummaryBanner({ report, onJumpSection }: GlanceSummaryBannerProps) {
   const { t } = useTranslation();
-  const importantCount = report.importantItems.length;
-  const normalCount = report.normalItems.length;
-  const lowCount = report.lowPriorityGroups.reduce((sum, g) => sum + g.count, 0);
-  const hasPills = importantCount > 0 || normalCount > 0 || lowCount > 0;
+  const groups = [
+    { section: "important", count: report.importantItems.length, hue: "coral" },
+    { section: "normal", count: report.normalItems.length, hue: "sky" },
+    {
+      section: "low",
+      count: report.lowPriorityGroups.reduce((sum, g) => sum + g.count, 0),
+      hue: "periwinkle",
+    },
+  ] as const;
+  const visible = groups.filter(({ count }) => count > 0);
 
   const overview = report.overview.trim();
-  if (!overview && !hasPills) return null;
+  if (!overview && visible.length === 0) return null;
 
   return (
     <section
@@ -38,7 +44,7 @@ export function GlanceSummaryBanner({ report, onJumpSection }: GlanceSummaryBann
         </div>
       )}
 
-      {hasPills && (
+      {visible.length > 0 && (
         <div
           className={
             overview
@@ -46,41 +52,31 @@ export function GlanceSummaryBanner({ report, onJumpSection }: GlanceSummaryBann
               : "flex flex-wrap items-center gap-2"
           }
         >
-          {importantCount > 0 && (
-            <button
-              type="button"
-              onClick={() => onJumpSection?.("important")}
-              className={`inline-flex min-h-6 cursor-pointer items-center border-0 bg-transparent p-0 pointer-coarse:min-h-11 ${PRESS_CLASS}`}
-            >
-              <HueTag hue="coral" size="sm">
-                {t("glance.counts.important", { count: importantCount })}
+          {visible.map(({ section, count, hue }) => {
+            const label = t(`glance.counts.${section}`, { count });
+            return onJumpSection ? (
+              <Button
+                key={section}
+                type="button"
+                variant={section === "low" ? "secondary" : "soft"}
+                hue={hue}
+                size="sm"
+                onClick={() => onJumpSection(section)}
+                className="pointer-coarse:h-10"
+              >
+                {label}
+              </Button>
+            ) : (
+              <HueTag
+                key={section}
+                hue={hue}
+                tone={section === "low" ? "neutral" : "soft"}
+                size="sm"
+              >
+                {label}
               </HueTag>
-            </button>
-          )}
-
-          {normalCount > 0 && (
-            <button
-              type="button"
-              onClick={() => onJumpSection?.("normal")}
-              className={`inline-flex min-h-6 cursor-pointer items-center border-0 bg-transparent p-0 pointer-coarse:min-h-11 ${PRESS_CLASS}`}
-            >
-              <HueTag hue="sky" size="sm">
-                {t("glance.counts.normal", { count: normalCount })}
-              </HueTag>
-            </button>
-          )}
-
-          {lowCount > 0 && (
-            <button
-              type="button"
-              onClick={() => onJumpSection?.("low")}
-              className={`inline-flex min-h-6 cursor-pointer items-center border-0 bg-transparent p-0 pointer-coarse:min-h-11 ${PRESS_CLASS}`}
-            >
-              <HueTag hue="periwinkle" tone="neutral" size="sm">
-                {t("glance.counts.low", { count: lowCount })}
-              </HueTag>
-            </button>
-          )}
+            );
+          })}
         </div>
       )}
     </section>

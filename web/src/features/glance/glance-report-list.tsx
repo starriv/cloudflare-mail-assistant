@@ -17,6 +17,13 @@ import { useToast } from "@/components/ui/toast";
 import { categoryHue } from "@/lib/labels";
 import type { Hue } from "@/lib/tokens";
 import { useCopy } from "@/lib/use-copy";
+import { GlanceSourceButton } from "./glance-source-button";
+
+const titleClass =
+  "glaze-focus inline-flex min-h-8 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-item px-2 py-1 text-left font-bold text-glaze-ink transition-colors enabled-hover:bg-glaze-card enabled-hover:text-glaze-active-fg pointer-coarse:min-h-10";
+
+const copyClass =
+  "glaze-focus inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-colors [overflow-wrap:anywhere] enabled-hover:bg-glaze-divider pointer-coarse:min-h-10";
 
 const URGENCY_HUE: Record<GlanceUrgency, Hue> = {
   urgent: "coral",
@@ -134,14 +141,14 @@ export function GlanceReportList({
                       <button
                         type="button"
                         onClick={() => onOpenMessage(singleId)}
-                        className="group inline-flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[14.5px] font-bold text-glaze-ink hover:text-glaze-active-fg"
+                        className={cn(titleClass, "text-[14.5px]")}
                       >
-                        <span className="min-w-0 break-words">{item.title}</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{item.title}</span>
                         <ArrowSquareOut
                           size={13}
                           weight="bold"
                           aria-hidden="true"
-                          className="shrink-0 text-glaze-subtle opacity-70 transition-opacity group-hover:text-glaze-active-icon group-hover:opacity-100"
+                          className="shrink-0 opacity-75"
                         />
                       </button>
                     ) : (
@@ -160,11 +167,14 @@ export function GlanceReportList({
                           key={`${label}-${value}`}
                           type="button"
                           onClick={() => copyKeyInfo(label, value)}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-glaze-active-bg px-2.5 py-1 text-[12px] font-semibold text-glaze-active-fg transition-colors hover:brightness-95"
+                          className={cn(
+                            copyClass,
+                            "bg-glaze-active-bg font-semibold text-glaze-active-fg",
+                          )}
                         >
                           <span className="text-glaze-active-icon">{label}</span>
-                          <span className="font-glaze-mono">{value}</span>
-                          <Copy size={11} weight="bold" aria-hidden="true" />
+                          <span className="min-w-0 font-glaze-mono">{value}</span>
+                          <Copy size={11} weight="bold" aria-hidden="true" className="shrink-0" />
                         </button>
                       ))}
                     </div>
@@ -176,20 +186,12 @@ export function GlanceReportList({
                         const src = sources[id];
                         if (!src) return null;
                         return (
-                          <button
+                          <GlanceSourceButton
                             key={id}
-                            type="button"
-                            onClick={() => onOpenMessage(id)}
-                            className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full bg-glaze-card px-2.5 py-1 text-[12px] text-glaze-ink hover:bg-glaze-active-bg"
-                          >
-                            {!src.isRead && (
-                              <span
-                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-glaze-accent"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span className="truncate">{src.subject || t("common.noSubject")}</span>
-                          </button>
+                            source={src}
+                            onOpenMessage={onOpenMessage}
+                            showUnread
+                          />
                         );
                       })}
                     </div>
@@ -267,14 +269,14 @@ export function GlanceReportList({
                       <button
                         type="button"
                         onClick={() => onOpenMessage(singleId)}
-                        className="group inline-flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[13.5px] font-bold text-glaze-ink hover:text-glaze-active-fg"
+                        className={cn(titleClass, "text-[13.5px]")}
                       >
-                        <span className="min-w-0 break-words">{item.title}</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{item.title}</span>
                         <ArrowSquareOut
                           size={12}
                           weight="bold"
                           aria-hidden="true"
-                          className="shrink-0 text-glaze-subtle opacity-65 transition-opacity group-hover:text-glaze-active-icon group-hover:opacity-100"
+                          className="shrink-0 opacity-75"
                         />
                       </button>
                     ) : (
@@ -288,14 +290,7 @@ export function GlanceReportList({
                         const src = sources[id];
                         if (!src) return null;
                         return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => onOpenMessage(id)}
-                            className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full bg-glaze-card px-2.5 py-0.5 text-[12px] text-glaze-ink hover:bg-glaze-active-bg"
-                          >
-                            <span className="truncate">{src.subject || t("common.noSubject")}</span>
-                          </button>
+                          <GlanceSourceButton key={id} source={src} onOpenMessage={onOpenMessage} />
                         );
                       })}
                     </div>
@@ -307,10 +302,15 @@ export function GlanceReportList({
                         key={`${label}-${value}`}
                         type="button"
                         onClick={() => copyKeyInfo(label, value)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-glaze-pill px-2 py-0.5 font-glaze-mono text-[11.5px] font-medium text-glaze-ink hover:bg-glaze-line"
+                        className={cn(
+                          copyClass,
+                          "bg-glaze-pill font-glaze-mono font-medium text-glaze-ink",
+                        )}
                       >
-                        {label} {value}
-                        <Copy size={10} weight="bold" aria-hidden="true" />
+                        <span className="min-w-0">
+                          {label} {value}
+                        </span>
+                        <Copy size={11} weight="bold" aria-hidden="true" className="shrink-0" />
                       </button>
                     ))}
                   </div>
@@ -335,7 +335,7 @@ export function GlanceReportList({
               type="button"
               onClick={() => onLowExpandedChange(!lowExpanded)}
               aria-expanded={lowExpanded}
-              className="inline-flex cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
+              className="glaze-focus inline-flex min-h-10 max-w-full cursor-pointer flex-wrap items-center gap-2 rounded-item px-2.5 py-1.5 text-left transition-colors enabled-hover:bg-glaze-soft pointer-coarse:min-h-11"
             >
               <CaretDown
                 size={15}
@@ -410,16 +410,11 @@ export function GlanceReportList({
                           const src = sources[id];
                           if (!src) return null;
                           return (
-                            <button
+                            <GlanceSourceButton
                               key={id}
-                              type="button"
-                              onClick={() => onOpenMessage(id)}
-                              className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full bg-glaze-card px-2.5 py-1 text-[12px] text-glaze-ink hover:bg-glaze-active-bg"
-                            >
-                              <span className="truncate">
-                                {src.subject || t("common.noSubject")}
-                              </span>
-                            </button>
+                              source={src}
+                              onOpenMessage={onOpenMessage}
+                            />
                           );
                         })}
                       </div>

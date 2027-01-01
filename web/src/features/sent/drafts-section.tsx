@@ -148,11 +148,7 @@ export function DraftsSection({
               const subject = d.subject || t("common.noSubject");
               const toText = d.to.map((a) => a.name || a.address).join(", ");
               return (
-                <TableRow
-                  key={d.id}
-                  onClick={() => onEditDraft(d)}
-                  className="group cursor-pointer"
-                >
+                <TableRow key={d.id} onClick={() => onEditDraft(d)} className="cursor-pointer">
                   <TableCell className="max-w-[220px]">
                     {toText ? (
                       <div
@@ -215,7 +211,7 @@ export function DraftsSection({
 
                   <TableCell
                     align="right"
-                    className="whitespace-nowrap"
+                    className="cursor-default whitespace-nowrap"
                     onClick={(e) => {
                       e.stopPropagation();
                     }}
@@ -258,7 +254,7 @@ export function DraftsSection({
                           aria-label={`${t("mailbox.compose.deleteDraft")}: ${subject}`}
                           title={t("mailbox.compose.deleteDraft")}
                           onClick={() => setConfirmDraft(d)}
-                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-glaze-subtle transition-colors outline-none hover:bg-glaze-danger-bg hover:text-glaze-danger-fg focus-visible:ring-2 focus-visible:ring-glaze-accent"
+                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-glaze-subtle transition-colors outline-none enabled-hover:bg-glaze-danger-bg enabled-hover:text-glaze-danger-fg focus-visible:ring-2 focus-visible:ring-glaze-accent"
                         >
                           <Trash size={15} weight="bold" aria-hidden="true" />
                         </button>

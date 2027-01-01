@@ -10,7 +10,7 @@ export function SessionNotice({ role = "status" }: { role?: "status" | "alert" }
         href={PAGE_PATH.messages}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
+        className="glaze-focus inline-flex min-h-11 items-center rounded-item font-semibold underline underline-offset-4 hover:decoration-2"
       >
         {t("pwa.signIn")}
       </a>

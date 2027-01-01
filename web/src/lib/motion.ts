@@ -156,7 +156,7 @@ export const BOX_CONTROL =
   "rounded-inner border-0 outline-none transition-[background-color,box-shadow,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]";
 
 export const CONTROL_SOFT =
-  "bg-glaze-n25 hover:bg-glaze-n150 focus:bg-glaze-n0 focus:ring-2 focus:ring-inset focus:ring-glaze-accent-500 focus-within:bg-glaze-n0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-glaze-accent-500 data-popup-open:bg-glaze-n0 data-popup-open:ring-2 data-popup-open:ring-inset data-popup-open:ring-glaze-accent-500";
+  "bg-glaze-n25 field-hover:bg-glaze-n100 focus:bg-glaze-n0 focus:ring-2 focus:ring-inset focus:ring-glaze-accent-500 focus-within:bg-glaze-n0 focus-within:ring-2 focus-within:ring-inset focus-within:ring-glaze-accent-500 data-popup-open:bg-glaze-n0 data-popup-open:ring-2 data-popup-open:ring-inset data-popup-open:ring-glaze-accent-500";
 
 export const CONTROL_WHITE =
-  "bg-glaze-n0 hover:bg-glaze-n25 focus:ring-2 focus:ring-inset focus:ring-glaze-accent-500 focus-within:ring-2 focus-within:ring-inset focus-within:ring-glaze-accent-500 data-popup-open:ring-2 data-popup-open:ring-inset data-popup-open:ring-glaze-accent-500";
+  "bg-glaze-n0 field-hover:bg-glaze-n50 focus:ring-2 focus:ring-inset focus:ring-glaze-accent-500 focus-within:ring-2 focus-within:ring-inset focus-within:ring-glaze-accent-500 data-popup-open:ring-2 data-popup-open:ring-inset data-popup-open:ring-glaze-accent-500";

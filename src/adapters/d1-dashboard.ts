@@ -40,7 +40,10 @@ export class D1DashboardRepository implements DashboardRepository {
         .bind(s),
       this.db
         .prepare(
-          `SELECT sum(CASE WHEN ${ESCALATED_SQL} THEN 1 ELSE 0 END) AS escalated, sum(CASE WHEN decision_source = 'fallback' THEN 1 ELSE 0 END) AS fallback FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND received_at >= ?`,
+          `SELECT sum(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) AS unread,
+                  sum(CASE WHEN ${ESCALATED_SQL} THEN 1 ELSE 0 END) AS escalated,
+                  sum(CASE WHEN decision_source = 'fallback' THEN 1 ELSE 0 END) AS fallback
+           FROM messages WHERE direction = 'inbound' AND deleted_at IS NULL AND received_at >= ?`,
         )
         .bind(s),
       this.db
@@ -55,7 +58,9 @@ export class D1DashboardRepository implements DashboardRepository {
     for (const r of rows<{ action: string; n: number }>(actions)) {
       if (r.action in byAction) byAction[r.action as Action] = r.n;
     }
-    const f = rows<{ escalated: number | null; fallback: number | null }>(flags)[0];
+    const f = rows<{ unread: number | null; escalated: number | null; fallback: number | null }>(
+      flags,
+    )[0];
 
     const glanceCfg = parseGlanceSettings(rows<{ data: string }>(settingsRes)[0]?.data);
     const glanceSummary: GlanceSummary = await new D1GlanceRepository(this.db).summary({
@@ -65,6 +70,7 @@ export class D1DashboardRepository implements DashboardRepository {
 
     return {
       total: Object.values(byAction).reduce((a, b) => a + b, 0),
+      unread: f?.unread ?? 0,
       byAction,
       byCategory: rows<{ category: Category | null; n: number }>(categories).map((r) => ({
         category: r.category,

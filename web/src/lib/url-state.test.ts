@@ -58,7 +58,7 @@ describe("URL 状态", () => {
       category: "",
       hasKeyInfo: "",
       hasAttachments: false,
-      unreadOnly: true,
+      readStatus: "unread",
       id: "",
     });
     expect(parseMailboxState("?view=sent").view).toBe("focus");
@@ -80,6 +80,20 @@ describe("URL 状态", () => {
     const s = parseMailboxState("?view=snoozed&hasKeyInfo=verificationCode&q=otp&id=m1");
     expect(hasActiveMailboxFilters(s)).toBe(true);
     expect(serializeMailboxState(s)).toBe("?view=snoozed&q=otp&hasKeyInfo=verificationCode&id=m1");
+  });
+
+  it("已读和未读互斥，保留原有的未读链接和时段", () => {
+    for (const status of ["read", "unread"] as const) {
+      const url = `?view=all&range=7d&${status}Only=1`;
+      const state = parseMailboxState(url);
+      expect(state.readStatus).toBe(status);
+      expect(serializeMailboxState(state)).toBe(url);
+      expect(hasActiveMailboxFilters(parseMailboxState(`?${status}Only=1`))).toBe(true);
+    }
+    expect(serializeMailboxState(parseMailboxState("?readOnly=1&unreadOnly=1"))).toBe(
+      "?unreadOnly=1",
+    );
+    expect(hasActiveMailboxFilters(parseMailboxState("?readOnly=0&unreadOnly=0"))).toBe(false);
   });
 
   it("解析与序列化发件箱（已发送 / 草稿箱）参数", () => {

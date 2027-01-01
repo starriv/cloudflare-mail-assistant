@@ -155,13 +155,10 @@ export const en: TranslationDict = {
   overview: {
     loadFailed: "Failed to load stats",
     kpi: {
-      scope: "Select a metric or category for this period, including archived and snoozed mail.",
-      total: "Received",
+      label: "Incoming mail",
+      scope: "Includes archived, snoozed and blocked messages received during the selected period.",
+      total: "Total",
       forward: "Focus",
-      inbox: "Inbox",
-      quarantine: "Blocked",
-      reviewedCount: "{{count}} reviewed",
-      fallbackNote: "{{count}} forwarded after AI errors",
     },
     chart: {
       title: "Daily Volume",
@@ -576,6 +573,10 @@ export const en: TranslationDict = {
       all: "All Inbox",
     },
     composeBtn: "Compose",
+    read: "Read",
+    readStatus: "Read status",
+    anyReadStatus: "All",
+    readOnly: "Read only",
     unreadOnly: "Unread only",
     allKeyInfo: "Any key detail",
     filterKeyInfoAria: "Filter by key detail",

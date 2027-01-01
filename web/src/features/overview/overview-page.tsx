@@ -29,8 +29,9 @@ export function OverviewPage() {
           stats.isPlaceholderData && "opacity-60",
         )}
         aria-busy={stats.isFetching}
+        inert={stats.isPlaceholderData}
       >
-        <StatTiles stats={stats.data} />
+        <StatTiles stats={stats.isPlaceholderData ? undefined : stats.data} />
         {stats.data && <OverviewPanels stats={stats.data} />}
       </div>
     </div>

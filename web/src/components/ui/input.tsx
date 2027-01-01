@@ -135,7 +135,7 @@ export function InputGroupButton({
       data-slot="input-group-button"
       type={type}
       className={cn(
-        'glaze-hit-area [--glaze-hit-size:32px] inline-flex h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-glaze-n500 transition-colors duration-150 ease-[cubic-bezier(0.2,0,0,1)] outline-none hover:bg-glaze-n100 hover:text-glaze-n900 focus-visible:ring-2 focus-visible:ring-glaze-accent-500 disabled:pointer-events-none disabled:opacity-50',
+        'glaze-hit-area [--glaze-hit-size:32px] inline-flex h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full px-1 text-glaze-n500 transition-colors duration-150 ease-[cubic-bezier(0.2,0,0,1)] outline-none enabled-hover:bg-glaze-n900/10 enabled-hover:text-glaze-n900 focus-visible:ring-2 focus-visible:ring-glaze-accent-500 disabled:pointer-events-none disabled:opacity-50',
         className,
       )}
       {...props}

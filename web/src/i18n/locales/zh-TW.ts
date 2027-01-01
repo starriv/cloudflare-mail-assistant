@@ -153,13 +153,10 @@ export const zhTW: TranslationDict = {
   overview: {
     loadFailed: "讀取統計失敗",
     kpi: {
-      scope: "點選指標或分類，查看該期間的收件，含已封存和稍後處理的郵件。",
-      total: "收信總量",
-      forward: "重點郵件",
-      inbox: "一般收件",
-      quarantine: "已攔截",
-      reviewedCount: "複核 {{count}}",
-      fallbackNote: "AI 出錯時轉寄 {{count}} 封",
+      label: "收件概況",
+      scope: "統計所選期間的所有收件，包含已封存、稍後處理和已攔截的郵件。",
+      total: "收件總數",
+      forward: "重點",
     },
     chart: {
       title: "每日收信趨勢",
@@ -560,6 +557,10 @@ export const zhTW: TranslationDict = {
       all: "全部收件",
     },
     composeBtn: "撰寫郵件",
+    read: "已讀",
+    readStatus: "閱讀狀態",
+    anyReadStatus: "全部",
+    readOnly: "僅看已讀",
     unreadOnly: "僅看未讀",
     allKeyInfo: "所有關鍵資訊",
     filterKeyInfoAria: "依關鍵資訊篩選",

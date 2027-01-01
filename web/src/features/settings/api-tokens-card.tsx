@@ -223,7 +223,9 @@ export function ApiTokensCard({ pairing }: { pairing: ReturnType<typeof usePairi
               <FieldLabel htmlFor={`${formId}-pubkey`}>
                 {t("settings.tokens.pubKeyLabel")}
               </FieldLabel>
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 type="button"
                 disabled={generating}
                 onClick={() => {
@@ -232,10 +234,10 @@ export function ApiTokensCard({ pairing }: { pairing: ReturnType<typeof usePairi
                     inputRef.current?.focus();
                   } else void generateTestKey();
                 }}
-                className="min-h-7 cursor-pointer text-[11.5px] font-semibold text-glaze-active-icon hover:underline"
+                className="px-2 font-semibold text-glaze-active-icon"
               >
                 {t(testKey ? "settings.tokens.useDeviceKey" : "settings.tokens.generateDemoKey")}
-              </button>
+              </Button>
             </div>
             <Input
               id={`${formId}-pubkey`}

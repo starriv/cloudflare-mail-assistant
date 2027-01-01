@@ -151,13 +151,10 @@ export const zhCN = {
   overview: {
     loadFailed: "读取统计失败",
     kpi: {
-      scope: "点击指标或分类，查看该时段内的收件，含已归档和稍后处理的邮件。",
-      total: "收信总量",
-      forward: "重点邮件",
-      inbox: "普通收件",
-      quarantine: "已拦截",
-      reviewedCount: "复核 {{count}}",
-      fallbackNote: "AI 出错时转发 {{count}} 封",
+      label: "收件概况",
+      scope: "统计所选时段的全部收件，含已归档、稍后处理和已拦截的邮件。",
+      total: "收件总数",
+      forward: "重点",
     },
     chart: {
       title: "每日收信趋势",
@@ -558,6 +555,10 @@ export const zhCN = {
       all: "全部收件",
     },
     composeBtn: "写邮件",
+    read: "已读",
+    readStatus: "阅读状态",
+    anyReadStatus: "全部",
+    readOnly: "仅看已读",
     unreadOnly: "仅看未读",
     allKeyInfo: "全部关键信息",
     filterKeyInfoAria: "按关键信息筛选",

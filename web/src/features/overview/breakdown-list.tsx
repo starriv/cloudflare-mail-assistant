@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { resolveLocale } from "@/i18n";
 import { formatNumber, formatPercent } from "@/lib/format";
 import { HUE_PALETTES, type Hue } from "@/lib/tokens";
-import { navigate } from "@/lib/url-state";
+import { onOverviewLink } from "./overview-mail";
 
 export interface BreakdownItem {
   key: string;
@@ -19,46 +19,51 @@ export function BreakdownList({ items, total }: { items: BreakdownItem[]; total:
   if (!items.length) {
     return <p className="m-0 py-4 text-[13.5px] text-glaze-subtle">{t("common.none")}</p>;
   }
-  const share = (count: number) => (total > 0 ? count / total : 0);
   return (
-    <ul className="m-0 flex list-none flex-col gap-3 p-0">
-      {items.map((i) => (
-        <li key={i.key} className="relative flex flex-col gap-1.5">
-          <div className="flex items-baseline justify-between gap-3">
-            {i.href ? (
-              <a
-                href={i.href}
-                onClick={(e) => {
-                  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-                  e.preventDefault();
-                  navigate(e.currentTarget.href);
+    <ul className="-mx-2.5 -my-1.5 flex list-none flex-col p-0">
+      {items.map(({ key, href, label, count, hue }) => {
+        const share = total > 0 ? count / total : 0;
+        const row = (
+          <>
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="inline-flex min-w-0 items-center gap-1 text-[13.5px] font-medium text-glaze-ink [overflow-wrap:anywhere]">
+                {label}
+                {href && <ArrowUpRight className="shrink-0" size={13} aria-hidden="true" />}
+              </span>
+              <span className="shrink-0 font-glaze-mono text-[12px] font-semibold text-glaze-label tabular-nums">
+                <span className="mr-2 font-normal text-glaze-subtle">
+                  {formatPercent(share, locale)}
+                </span>{" "}
+                {formatNumber(count, locale)}
+              </span>
+            </span>
+            <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-glaze-pill">
+              <span
+                className="block h-full rounded-full"
+                style={{
+                  width: `${share * 100}%`,
+                  backgroundColor: HUE_PALETTES[hue ?? "periwinkle"][500],
                 }}
-                className="inline-flex items-center gap-1 text-[13.5px] font-medium text-glaze-ink hover:text-glaze-active-fg after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-glaze-accent"
+              />
+            </span>
+          </>
+        );
+        return (
+          <li key={key}>
+            {href ? (
+              <a
+                href={href}
+                onClick={onOverviewLink}
+                className="glaze-focus flex flex-col gap-1.5 rounded-item px-2.5 py-1.5 no-underline transition-colors hover:bg-glaze-soft focus-visible:bg-glaze-soft active:bg-glaze-pill"
               >
-                {i.label}
-                <ArrowUpRight size={13} aria-hidden="true" />
+                {row}
               </a>
             ) : (
-              <span className="truncate text-[13.5px] font-medium text-glaze-ink">{i.label}</span>
+              <div className="flex flex-col gap-1.5 px-2.5 py-1.5">{row}</div>
             )}
-            <span className="font-glaze-mono text-[12px] font-semibold text-glaze-label tabular-nums">
-              <span className="mr-2 font-normal text-glaze-subtle">
-                {formatPercent(share(i.count), locale)}
-              </span>{" "}
-              {formatNumber(i.count, locale)}
-            </span>
-          </div>
-          <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-glaze-pill">
-            <div
-              className="h-full rounded-full"
-              style={{
-                width: `${share(i.count) * 100}%`,
-                backgroundColor: HUE_PALETTES[i.hue ?? "periwinkle"][500],
-              }}
-            />
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }

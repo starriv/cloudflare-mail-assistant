@@ -55,7 +55,7 @@ export function SentPage() {
             role="tablist"
             aria-label={t("outbox.tabsAria")}
             onKeyDown={handleTabKeyDown}
-            className="flex flex-wrap items-center gap-4"
+            className="flex flex-wrap items-center gap-1"
           >
             <button
               ref={sentTabRef}
@@ -66,7 +66,7 @@ export function SentPage() {
               tabIndex={state.tab === "sent" ? 0 : -1}
               aria-selected={state.tab === "sent"}
               onClick={() => state.tab !== "sent" && setState({ tab: "sent" })}
-              className="relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 px-1 text-[14px] font-semibold text-glaze-muted transition-colors outline-none hover:text-glaze-ink focus-visible:ring-2 focus-visible:ring-glaze-accent aria-selected:text-glaze-active-fg aria-selected:after:absolute aria-selected:after:inset-x-0 aria-selected:after:bottom-0 aria-selected:after:border-b-2 aria-selected:after:border-current"
+              className="mail-tab inline-flex h-10 shrink-0 items-center gap-2 px-2.5 text-[14px] font-semibold text-glaze-muted aria-selected:text-glaze-active-fg"
             >
               <PaperPlaneTilt size={15} weight="duotone" aria-hidden="true" />
               <span>{t("outbox.tabSent")}</span>
@@ -81,7 +81,7 @@ export function SentPage() {
               tabIndex={state.tab === "drafts" ? 0 : -1}
               aria-selected={state.tab === "drafts"}
               onClick={() => state.tab !== "drafts" && setState({ tab: "drafts" })}
-              className="relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 px-1 text-[14px] font-semibold text-glaze-muted transition-colors outline-none hover:text-glaze-ink focus-visible:ring-2 focus-visible:ring-glaze-accent aria-selected:text-glaze-active-fg aria-selected:after:absolute aria-selected:after:inset-x-0 aria-selected:after:bottom-0 aria-selected:after:border-b-2 aria-selected:after:border-current"
+              className="mail-tab inline-flex h-10 shrink-0 items-center gap-2 px-2.5 text-[14px] font-semibold text-glaze-muted aria-selected:text-glaze-active-fg"
             >
               <FileText size={15} weight="duotone" aria-hidden="true" />
               <span>{t("outbox.tabDrafts")}</span>

@@ -56,7 +56,7 @@ export function Checkbox({
   return (
     <label
       htmlFor={`${id}-check`}
-      className="flex min-h-8 cursor-pointer items-start gap-2.5 py-1.5 text-sm font-medium text-glaze-n900 has-[[data-disabled]]:cursor-default"
+      className="-mx-1 flex min-h-8 cursor-pointer items-start gap-2.5 rounded-item px-1 py-1.5 text-sm font-medium text-glaze-n900 transition-colors has-data-disabled:cursor-default not-has-data-disabled:hover:bg-glaze-n900/5"
     >
       <Check
         id={`${id}-check`}

@@ -403,7 +403,7 @@ export function SettingsPage() {
                     "flex min-h-10 min-w-0 cursor-pointer items-center gap-1.5 rounded-item px-2 py-1 text-left text-xs font-semibold sm:gap-2.5 sm:px-3 sm:text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-glaze-accent lg:w-full",
                     active
                       ? "bg-glaze-active-bg text-glaze-active-fg"
-                      : "text-glaze-label hover:bg-glaze-soft hover:text-glaze-ink",
+                      : "text-glaze-label enabled-hover:bg-glaze-pill enabled-hover:text-glaze-ink",
                   )}
                 >
                   <Icon
@@ -415,7 +415,9 @@ export function SettingsPage() {
                       active ? "text-glaze-active-icon" : "text-glaze-subtle",
                     )}
                   />
-                  <span>{t(`settings.nav.${id}`)}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {t(`settings.nav.${id}`)}
+                  </span>
                   {hasErr ? (
                     <>
                       <span

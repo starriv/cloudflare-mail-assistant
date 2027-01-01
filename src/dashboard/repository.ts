@@ -10,6 +10,7 @@ export interface DayCount {
 
 export interface Stats {
   total: number;
+  unread: number;
   byAction: Record<Action, number>;
   byCategory: { category: Category | null; count: number }[];
   byPath: { path: string; count: number }[];

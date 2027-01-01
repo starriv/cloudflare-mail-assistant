@@ -151,7 +151,7 @@ export function MessageTable({
           const categoryButton = (
             <button
               type="button"
-              className="inline-flex min-h-8 max-w-full cursor-pointer items-center rounded-sm text-left text-[12.5px] underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-glaze-accent aria-pressed:underline"
+              className="inline-flex min-h-8 max-w-full cursor-pointer items-center rounded-item px-1.5 text-left text-[12.5px] transition-colors outline-none enabled-hover:bg-glaze-soft-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-glaze-accent aria-pressed:bg-glaze-active-bg aria-pressed:enabled-hover:bg-glaze-accent-500/25 lg:-mx-1.5 lg:max-w-[calc(100%+0.75rem)]"
               disabled={selecting}
               title={categoryAction}
               aria-label={categoryAction}
@@ -195,7 +195,7 @@ export function MessageTable({
                     e.stopPropagation();
                     onCopyValue(label, value);
                   }}
-                  className="inline-flex min-h-7 max-w-full cursor-pointer items-center gap-1 rounded-full bg-glaze-active-bg px-2.5 py-0.5 font-glaze-mono text-[11.5px] font-semibold text-glaze-active-fg transition-colors hover:brightness-95 focus-visible:ring-2 focus-visible:ring-glaze-accent lg:min-h-6 lg:rounded-lg lg:px-2 lg:text-xs lg:text-glaze-active-icon"
+                  className="inline-flex min-h-7 max-w-full cursor-pointer items-center gap-1 rounded-full bg-glaze-active-bg px-2.5 py-0.5 font-glaze-mono text-[11.5px] font-semibold text-glaze-active-fg transition-colors outline-none enabled-hover:bg-glaze-accent-500/25 focus-visible:ring-2 focus-visible:ring-glaze-accent lg:min-h-6 lg:rounded-lg lg:px-2 lg:text-xs lg:text-glaze-active-icon"
                 >
                   {(isMobile || label !== categoryLabel) && (
                     <span className="shrink-0 font-sans text-[11px] font-medium">{label}</span>
@@ -266,7 +266,7 @@ export function MessageTable({
                     aria-pressed={selecting ? selection.checkedIds.has(m.id) : undefined}
                     disabled={selecting && selection.pending}
                     className={cn(
-                      "min-h-7 min-w-0 flex-1 cursor-pointer truncate rounded-md text-left text-[14px] transition-colors outline-none hover:text-glaze-active-icon focus-visible:ring-2 focus-visible:ring-glaze-accent lg:min-h-6 lg:basis-24 lg:text-[14.5px]",
+                      "min-h-7 min-w-0 flex-1 cursor-pointer truncate rounded-md text-left text-[14px] transition-colors outline-none enabled-hover:text-glaze-active-icon focus-visible:ring-2 focus-visible:ring-glaze-accent lg:min-h-6 lg:basis-24 lg:text-[14.5px]",
                       unread ? "font-bold text-glaze-ink" : "font-medium text-glaze-ink/90",
                     )}
                   >

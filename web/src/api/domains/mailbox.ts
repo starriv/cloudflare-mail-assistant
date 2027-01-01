@@ -43,7 +43,7 @@ export interface MailboxListParams {
   category?: Category | "unclassified" | "";
   hasAttachments?: boolean;
   hasKeyInfo?: KeyInfoField | "";
-  unreadOnly?: boolean;
+  readStatus?: "read" | "unread" | "";
 }
 
 export interface MailboxMessagesResponse {
@@ -173,7 +173,8 @@ export const mailboxApi = {
         category: filters.category || undefined,
         hasAttachments: filters.hasAttachments ? "1" : undefined,
         hasKeyInfo: filters.hasKeyInfo || undefined,
-        unreadOnly: filters.unreadOnly ? "1" : undefined,
+        unreadOnly: filters.readStatus === "unread" ? "1" : undefined,
+        readOnly: filters.readStatus === "read" ? "1" : undefined,
         cursor: cursor ?? undefined,
       },
       signal,

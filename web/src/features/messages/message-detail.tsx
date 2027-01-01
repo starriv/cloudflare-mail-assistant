@@ -167,7 +167,7 @@ export function MessageDetail({
                   aria-label={t("messages.detail.downloadRaw")}
                   title={t("messages.detail.downloadRaw")}
                   download={`${query.data.id}.eml`}
-                  className={`inline-flex me-auto min-h-9 items-center justify-center gap-2 rounded-full bg-glaze-pill px-3 text-center text-[13.5px] font-semibold text-glaze-ink no-underline hover:bg-glaze-line/70 ${PRESS_CLASS}`}
+                  className={`glaze-focus inline-flex me-auto min-h-9 items-center justify-center gap-2 rounded-full bg-glaze-pill px-3 text-center text-[13.5px] font-semibold text-glaze-ink no-underline hover:bg-glaze-soft-hover ${PRESS_CLASS}`}
                 >
                   <DownloadSimple size={16} weight="bold" aria-hidden="true" />
                   <span className="max-[480px]:hidden">{t("messages.detail.downloadRaw")}</span>
@@ -384,7 +384,7 @@ function DetailActionToolbar({
           size="sm"
           onClick={onDelete}
           disabled={deleting}
-          className="ms-auto shrink-0 text-glaze-danger-fg hover:bg-glaze-coral-100 hover:text-glaze-coral-700"
+          className="ms-auto shrink-0 text-glaze-danger-fg enabled-hover:bg-glaze-danger-bg enabled-hover:text-glaze-danger-fg"
         >
           {deleteIcon}
           {t("messages.delete")}
@@ -572,7 +572,7 @@ function DetailBody({
                         name: att.filename,
                         size: attachmentSize(att.size),
                       })}
-                      className="flex min-h-10 items-center gap-2 rounded-item bg-glaze-popup px-3 py-2 text-[13px] font-medium text-glaze-ink no-underline hover:bg-glaze-active-bg focus-visible:ring-2 focus-visible:ring-glaze-accent"
+                      className="flex min-h-10 items-center gap-2 rounded-item bg-glaze-popup px-3 py-2 text-[13px] font-medium text-glaze-ink no-underline transition-colors outline-none hover:bg-glaze-soft-hover focus-visible:ring-2 focus-visible:ring-glaze-accent"
                     >
                       <bdi className="min-w-0 flex-1 [overflow-wrap:anywhere]">{att.filename}</bdi>
                       {data.attachments.length > 1 && (
@@ -675,7 +675,7 @@ function MetadataCard({ m }: { m: V1MessageDetailDto }) {
 
   return (
     <details className="glaze-disclosure rounded-inner border border-glaze-line/60 bg-glaze-soft">
-      <summary className="rounded-inner px-4 py-3 text-[13px] outline-none transition-colors hover:bg-glaze-soft-hover/70 focus-visible:ring-2 focus-visible:ring-glaze-accent focus-visible:ring-inset">
+      <summary className="rounded-inner px-4 py-3 text-[13px]">
         <span className="font-semibold text-glaze-ink">{t("messages.detail.metadata")}</span>
         <span className="ms-auto truncate font-glaze-mono text-xs text-glaze-muted">
           {fmt.short(m.receivedAt)}
@@ -774,10 +774,10 @@ function ThreadSection({
                 disabled={isCurrent}
                 onClick={() => onSelectMessage(item.id)}
                 className={cn(
-                  "flex w-full flex-col gap-1 rounded-inner border px-3.5 py-2.5 text-left transition-colors",
+                  "glaze-focus flex w-full flex-col gap-1 rounded-inner border px-3.5 py-2.5 text-left transition-colors",
                   isCurrent
                     ? "cursor-default border-glaze-accent/40 bg-glaze-active-bg"
-                    : "cursor-pointer border-glaze-line/60 bg-glaze-soft hover:bg-glaze-pill",
+                    : "cursor-pointer border-glaze-line/60 bg-glaze-soft hover:border-glaze-divider hover:bg-glaze-soft-hover",
                 )}
               >
                 <div className="flex w-full min-w-0 items-center justify-between gap-2 text-[12px]">

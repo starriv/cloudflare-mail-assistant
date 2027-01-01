@@ -52,7 +52,7 @@ export function MessagesSection({
     !filters.category &&
     !filters.hasAttachments &&
     !filters.hasKeyInfo &&
-    !filters.unreadOnly;
+    !filters.readStatus;
 
   const selection = useMailSelection(items, JSON.stringify([search.pending, filters]));
 
@@ -143,7 +143,7 @@ export function MessagesSection({
                         category: "",
                         hasKeyInfo: "",
                         hasAttachments: false,
-                        unreadOnly: false,
+                        readStatus: "",
                       });
                       filterStart.current?.querySelector("input")?.focus();
                     }}
