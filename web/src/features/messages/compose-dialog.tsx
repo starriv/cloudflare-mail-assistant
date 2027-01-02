@@ -11,6 +11,7 @@ import { type FormEvent, useEffect, useEffectEvent, useId, useMemo, useRef, useS
 import { useTranslation } from "react-i18next";
 import {
   ApiError,
+  messageGone,
   useAiPolishDraft,
   useMailboxMessage,
   useSendDraft,
@@ -30,7 +31,7 @@ import { isSessionExpired, useSessionExpired } from "@/lib/session";
 import { useOpenEditor, useUnsavedWork } from "@/lib/unsaved-work";
 import { useBackDismiss } from "@/lib/url-state";
 import { attachmentSize, checkFiles, MAX_SUBJECT } from "./mail-content";
-import { formatAddressList, parseAddressList } from "./recipients";
+import { formatAddressList, parseAddressList, replyAddressHint } from "./recipients";
 import { hasContent, useDraftSaver } from "./use-draft-saver";
 
 export interface ComposeSeed {
@@ -48,23 +49,24 @@ export interface ComposeSeed {
 
 class RecipientFormatError extends Error {}
 
-function useReplyHint(seed: ComposeSeed | null, to: string) {
+function useReplySource(seed: ComposeSeed | null) {
   // Drafts store the original message id, but not the sender's Reply-To header.
-  const original = useMailboxMessage(
-    seed?.originalSender ? "" : (seed?.draft?.replyToMessageId ?? ""),
-  );
+  const sourceId = seed?.originalSender ? "" : (seed?.draft?.replyToMessageId ?? "");
+  const original = useMailboxMessage(sourceId);
+  if (sourceId && (original.isPending || original.isFetching))
+    return { status: "checking" } as const;
+  if (sourceId && original.isError) {
+    if (messageGone(original.error)) {
+      return { status: "missing" } as const;
+    }
+    return { status: "failed", retry: original.refetch } as const;
+  }
   const source = seed?.originalSender
     ? { fromAddress: seed.originalSender, replyTo: (seed.draft?.to ?? seed.to)?.[0]?.address }
     : original.data?.direction === "inbound"
       ? original.data
       : null;
-  const target = source?.replyTo?.toLowerCase();
-  const matches =
-    source &&
-    target &&
-    target !== source.fromAddress.toLowerCase() &&
-    parseAddressList(to).valid.some(({ address }) => address === target);
-  return { sender: matches ? source.fromAddress : null, checking: original.isLoading };
+  return { status: "ready", source } as const;
 }
 
 export function ComposeDialog({
@@ -117,10 +119,13 @@ export function ComposeDialog({
   const [ccError, setCcError] = useState<string | null>(null);
   const [toError, setToError] = useState<string | null>(null);
   const [subjectError, setSubjectError] = useState<string | null>(null);
-  const [dialogNotice, setDialogNotice] = useState<{
+  const [notice, setDialogNotice] = useState<{
     kind: "error" | "success";
     message: string;
   } | null>(null);
+  const dialogNotice = sendDraft.recipientsChanged
+    ? { kind: "error", message: t("mailbox.compose.recipientsChanged") }
+    : notice;
   const [idemKey, setIdemKey] = useState(() => crypto.randomUUID());
 
   const working =
@@ -141,12 +146,24 @@ export function ComposeDialog({
     threadId,
     replyToMessageId: replyToId,
     reviewing: undoSnapshot !== null,
-    paused: working || offline,
+    paused: working || offline || sendDraft.recipientsChanged,
   });
   const { draftId, dirty } = saver;
   const busy = working || saver.saving;
-  const replyHint = useReplyHint(open ? seed : null, toInput);
-  const sendDisabled = offline || busy || failedFiles.length > 0 || replyHint.checking;
+  const editorLocked = busy || sendDraft.recipientsChanged;
+  const reply = useReplySource(open ? seed : null);
+  const replyHint = reply.status === "ready" ? replyAddressHint(reply.source, fields) : null;
+  const sendDisabled =
+    offline ||
+    editorLocked ||
+    failedFiles.length > 0 ||
+    reply.status === "checking" ||
+    reply.status === "failed";
+  function recipientDescription(field: "to" | "cc" | "bcc", error: string | null) {
+    if (error) return `${formId}-${field}-error`;
+    if (reply.status === "missing" || replyHint?.fields.includes(field))
+      return `${formId}-reply-hint`;
+  }
   useUnsavedWork(dirty || failedFiles.length > 0);
   useOpenEditor(draftId !== null);
   const resetSaver = useEffectEvent(saver.reset);
@@ -239,7 +256,7 @@ export function ComposeDialog({
   }
 
   async function handleSaveDraft() {
-    if (offline || !canSave || busy || failedFiles.length) return;
+    if (offline || !canSave || editorLocked || failedFiles.length) return;
     setDialogNotice(null);
     try {
       await ensureDraftSaved();
@@ -330,6 +347,7 @@ export function ComposeDialog({
     if (sendDisabled || !checkRecipientsFormat(true)) return;
     const parsedTo = parseAddressList(toInput);
     const parsedCc = parseAddressList(ccInput);
+    const parsedBcc = parseAddressList(bccInput);
     if (!subject.trim()) {
       setSubjectError(t("mailbox.compose.subjectRequired"));
       subjectRef.current?.focus();
@@ -344,12 +362,16 @@ export function ComposeDialog({
       attempt.current = { key: idemKey, draftId: target };
       submitted = true;
       if (target) {
-        await sendDraft.mutateAsync({ draftId: target, idempotencyKey: idemKey });
+        await sendDraft.mutateAsync({
+          draftId: target,
+          idempotencyKey: idemKey,
+          expectedRecipients: { to: parsedTo.valid, cc: parsedCc.valid, bcc: parsedBcc.valid },
+        });
       } else {
         await sendMail.mutateAsync({
           to: parsedTo.valid,
           ...(parsedCc.valid.length ? { cc: parsedCc.valid } : {}),
-          ...(bccInput.trim() ? { bcc: parseAddressList(bccInput).valid } : {}),
+          ...(parsedBcc.valid.length ? { bcc: parsedBcc.valid } : {}),
           subject: subject.trim(),
           textBody,
           ...(replyToId ? { replyToMessageId: replyToId } : {}),
@@ -424,6 +446,27 @@ export function ComposeDialog({
               <SessionNotice role="alert" />
             </div>
           )}
+          {!offline && !expired && reply.status === "checking" && (
+            <p role="status" className="m-0 text-xs text-glaze-muted">
+              {t("mailbox.compose.replyChecking")}
+            </p>
+          )}
+          {!offline && !expired && reply.status === "failed" && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-inner bg-glaze-warn-bg px-3 py-2 text-xs text-glaze-warn-fg"
+            >
+              <span className="min-w-0 flex-1">{t("mailbox.compose.replyCheckFailed")}</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void reply.retry()}
+              >
+                {t("common.retry")}
+              </Button>
+            </div>
+          )}
           {uploadProgress && (
             <p role="status" className="m-0 truncate text-xs text-glaze-muted">
               {uploadProgress}
@@ -491,7 +534,7 @@ export function ComposeDialog({
                 aria-description={t("mailbox.compose.fileHint")}
                 title={t("mailbox.compose.fileHint")}
                 className="shrink-0 max-sm:size-10 max-sm:p-0"
-                disabled={offline || busy || !!failedFiles.length}
+                disabled={offline || editorLocked || !!failedFiles.length}
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Paperclip size={17} weight="bold" aria-hidden="true" />
@@ -510,7 +553,7 @@ export function ComposeDialog({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={offline || busy || !!failedFiles.length || !canSave}
+                disabled={offline || editorLocked || !!failedFiles.length || !canSave}
                 onClick={() => void handleSaveDraft()}
               >
                 <FloppyDisk size={15} weight="bold" aria-hidden="true" />
@@ -559,7 +602,10 @@ export function ComposeDialog({
         }}
         noValidate
       >
-        <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-3.5 border-0 p-0">
+        <fieldset
+          disabled={editorLocked}
+          className="m-0 flex min-w-0 flex-col gap-3.5 border-0 p-0"
+        >
           <Field invalid={Boolean(toError)}>
             <div className="flex flex-wrap items-center justify-between gap-x-2">
               <FieldLabel htmlFor={`${formId}-to`}>{t("mailbox.compose.toLabel")}</FieldLabel>
@@ -610,13 +656,7 @@ export function ComposeDialog({
               autoCapitalize="none"
               spellCheck={false}
               required
-              aria-describedby={
-                toError
-                  ? `${formId}-to-error`
-                  : replyHint.sender
-                    ? `${formId}-reply-hint`
-                    : undefined
-              }
+              aria-describedby={recipientDescription("to", toError)}
               aria-invalid={toError ? true : undefined}
               value={toInput}
               placeholder={t("mailbox.compose.toPlaceholder")}
@@ -643,22 +683,13 @@ export function ComposeDialog({
             )}
           </Field>
 
-          {replyHint.sender && (
-            <p
-              id={`${formId}-reply-hint`}
-              role="status"
-              className="m-0 text-xs text-glaze-muted [overflow-wrap:anywhere]"
-            >
-              {t("mailbox.compose.replyHint", { address: replyHint.sender })}
-            </p>
-          )}
           {showCc && (
             <Field invalid={Boolean(ccError)}>
               <FieldLabel htmlFor={`${formId}-cc`}>{t("mailbox.compose.ccLabel")}</FieldLabel>
               <Input
                 ref={ccRef}
                 aria-invalid={ccError ? true : undefined}
-                aria-describedby={ccError ? `${formId}-cc-error` : undefined}
+                aria-describedby={recipientDescription("cc", ccError)}
                 id={`${formId}-cc`}
                 name="cc"
                 type="text"
@@ -697,7 +728,7 @@ export function ComposeDialog({
               <Input
                 ref={bccRef}
                 aria-invalid={bccError ? true : undefined}
-                aria-describedby={bccError ? `${formId}-bcc-error` : undefined}
+                aria-describedby={recipientDescription("bcc", bccError)}
                 id={`${formId}-bcc`}
                 name="bcc"
                 type="text"
@@ -731,6 +762,21 @@ export function ComposeDialog({
                 </p>
               )}
             </Field>
+          )}
+
+          {(replyHint || reply.status === "missing") && (
+            <p
+              id={`${formId}-reply-hint`}
+              role="status"
+              className="m-0 text-xs text-glaze-muted [overflow-wrap:anywhere]"
+            >
+              {replyHint
+                ? t("mailbox.compose.replyHint", {
+                    address: replyHint.sender,
+                    target: replyHint.target,
+                  })
+                : t("mailbox.compose.replyOriginalMissing")}
+            </p>
           )}
 
           <Field invalid={Boolean(subjectIssue)}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAddressList, parseAddressList } from "./recipients";
+import { formatAddressList, parseAddressList, replyAddressHint } from "./recipients";
 
 describe("compose address input", () => {
   it("keeps quoted names intact with Latin and Chinese separators", () => {
@@ -35,5 +35,28 @@ describe("compose address input", () => {
     const list = Array.from({ length: 51 }, (_, i) => `${i}@example.org`);
     expect(parseAddressList(list.join(";"))).toMatchObject({ invalid: true, tooMany: true });
     expect(parseAddressList(list.slice(1).join(";")).invalid).toBe(false);
+  });
+});
+
+describe("reply address hints", () => {
+  const source = { fromAddress: "sender@example.com", replyTo: "Billing@Example.com" };
+  const recipients = { to: source.fromAddress, cc: "", bcc: "" };
+
+  it.each(["to", "cc", "bcc"] as const)("identifies the reply target in %s", (field) => {
+    expect(
+      replyAddressHint(source, {
+        ...recipients,
+        [field]: 'other@example.com；"Billing, Inc." <BILLING@example.com>',
+      }),
+    ).toEqual({ sender: source.fromAddress, target: "billing@example.com", fields: [field] });
+  });
+
+  it("only flags a different Reply-To address that will actually receive the message", () => {
+    expect(replyAddressHint(null, recipients)).toBeNull();
+    expect(replyAddressHint({ fromAddress: source.fromAddress }, recipients)).toBeNull();
+    expect(replyAddressHint({ ...source, replyTo: "Sender@example.com" }, recipients)).toBeNull();
+    expect(
+      replyAddressHint(source, { ...recipients, cc: '"billing@example.com" <other@example.com>' }),
+    ).toBeNull();
   });
 });

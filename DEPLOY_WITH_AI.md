@@ -141,7 +141,7 @@ npx wrangler r2 bucket lifecycle remove mail-assistant-raw --name expire-raw
 
 #### Step 4.5: Validate, Migrate Remote D1 & Deploy Worker
 
-For upgrades, check that the Worker name is `cloudflare-mail` and the D1 and R2 bindings point to the existing data. Apply all migrations including `0003_maintenance.sql` before switching traffic. For CI, check `AUTO_MIGRATE_D1` or apply the migrations separately.
+For upgrades, check that the Worker name is `cloudflare-mail` and the D1 and R2 bindings point to the existing data. Apply all migrations through `0004_message_follow_up.sql` before switching traffic. For CI, check `AUTO_MIGRATE_D1` or apply the migrations separately.
 
 Run the full local verification suite and deploy using `deploy:local` (which applies `migrations/` to remote `DB` and builds `web/` into `public/dashboard` before uploading the Worker):
 

@@ -1,6 +1,7 @@
 import type { ApiScope } from "../domain/types";
 import type { V1MessageDetailDto, V1MessageSummaryDto } from "./dto";
 
+export { FOLLOW_UP_STATUSES, type FollowUpStatus } from "../domain/types";
 export type {
   GlanceConfigDto,
   GlanceImportantItem,
@@ -25,6 +26,7 @@ export type { V1MessageDetailDto, V1MessageSummaryDto };
 
 export const MAIL_SEARCH_LIMIT = 100;
 export const MAIL_BATCH_LIMIT = 100;
+export const DRAFT_RECIPIENTS_CHANGED = "DRAFT_RECIPIENTS_CHANGED";
 
 export const MAILBOX_VIEWS = [
   "focus",
@@ -67,15 +69,22 @@ export const BATCH_OPS = [
   "unstar",
   "archive",
   "unarchive",
+  "follow_up",
+  "reopen_follow_up",
+  "complete_follow_up",
+  "clear_follow_up",
   "delete",
 ] as const;
 export type BatchOp = (typeof BATCH_OPS)[number];
 
 export interface MailboxCounts {
+  /** Server time used for the snooze cutoff. Older responses may omit it. */
+  generatedAt?: string;
   focusUnread: number;
   inboxUnread: number;
   quarantineUnread: number;
   snoozedCount: number;
+  nextSnoozedUntil: string | null;
   totalUnread: number;
 }
 

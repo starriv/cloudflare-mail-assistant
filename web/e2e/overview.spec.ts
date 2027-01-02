@@ -1,4 +1,5 @@
 import type { StatsResponse } from "@server/dashboard/contract";
+import { counts } from "./fixtures";
 import { expect, responseGate, test } from "./test";
 
 const stats: StatsResponse = {
@@ -35,6 +36,43 @@ test.use({ reducedMotion: "reduce" });
 
 test.beforeEach(async ({ mail }) => {
   mail.tamper = (path) => (path === endpoint ? Response.json(stats) : undefined);
+});
+
+test("mobile overview wakes snoozed mail on server time with the sidebar closed", async ({
+  page,
+  mail,
+}) => {
+  const now = Date.parse("2026-12-30T09:00:00Z");
+  const until = new Date(now + 60_000).toISOString();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install({ time: new Date(now - 600_000) });
+  let due = false;
+  mail.tamper = (path) => {
+    if (path.endsWith("/mailbox/counts"))
+      return Response.json({
+        ...counts,
+        generatedAt: due ? until : new Date(now).toISOString(),
+        snoozedCount: due ? 0 : 1,
+        nextSnoozedUntil: due ? null : until,
+      });
+    if (path === endpoint)
+      return Response.json({
+        ...stats,
+        glanceSummary: { ...stats.glanceSummary, unreadInWindow: due ? 3 : 2 },
+      });
+  };
+  const initialCounts = page.waitForResponse(/\/mailbox\/counts$/);
+  await page.goto(`${mail.origin}/dashboard/`);
+  await (await initialCounts).finished();
+  const windowUnread = page
+    .locator("main dl")
+    .filter({ hasText: "Unread ·" })
+    .locator("dd")
+    .first();
+  await expect(windowUnread).toHaveText("2");
+  due = true;
+  await page.clock.fastForward(65_000);
+  await expect(windowUnread).toHaveText("3");
 });
 
 test("overview links preserve the period and apply only the chosen inbox filter", async ({

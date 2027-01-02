@@ -12,7 +12,7 @@ import type { Action } from "@server/domain/types";
 import { cn } from "cn";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type AiTone, useAiDraft, useMessageFeedback } from "@/api";
+import { type AiTone, ApiError, useAiDraft, useMessageFeedback } from "@/api";
 import { Button } from "@/components/ui/button";
 import { HueTag } from "@/components/ui/hue-tag";
 import { Input } from "@/components/ui/input";
@@ -464,6 +464,10 @@ function FeedbackPanel({
         ...(ruleScope !== "none" ? { createSenderRule: { match: ruleScope } } : {}),
       });
       setRuleScope("none");
+      if (!res.message) {
+        toast({ title: t("mailbox.feedback.unconfirmed"), status: "warning" });
+        return;
+      }
       toast({
         title: res.senderRule
           ? t("mailbox.feedback.savedWithRuleToast", {
@@ -474,6 +478,11 @@ function FeedbackPanel({
         status: "normal",
       });
     } catch (err) {
+      if (err instanceof ApiError && (err.code === "network" || err.status >= 500)) {
+        setRuleScope("none");
+        toast({ title: t("mailbox.feedback.unconfirmed"), status: "warning" });
+        return;
+      }
       toast({
         title: t("mailbox.feedback.failedToast", {
           message: err instanceof Error ? err.message : String(err),

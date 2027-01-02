@@ -1,6 +1,7 @@
+import { followUpStatus } from "../domain/message-state";
 import type { MessageRecord } from "../domain/types";
-import { normalizeGlance, sourceText } from "./schema";
-import type { GlanceStateRecord } from "./types";
+import { IMPORTANT_TAG, normalizeGlance, sourceText } from "./schema";
+import type { GlanceImportantItem, GlanceReport, GlanceStateRecord } from "./types";
 
 export function isStaleRunning(record: GlanceStateRecord, now: Date): boolean {
   const updated = Date.parse(record.updatedAt);
@@ -9,7 +10,40 @@ export function isStaleRunning(record: GlanceStateRecord, now: Date): boolean {
   );
 }
 
-// 快照只提供分组。用户更改邮件状态后，读取时即可更新速览和首页，无需再次调用模型。
+// 旧报告的标签和概览可能把「重点」直接写成待跟进。只按实时邮件状态展示跟进，
+// 保留具体的内容标签和独立的 AI 待办，不能因一封完成就关闭整组任务。
+const FOLLOW_UP_TEXT =
+  /(?<![无無不])(?<!不再)(?<![没沒]有)(?:待|需要?)(?:[尽盡]快)?(?:跟[进進]|[处處]理)/;
+
+function applyGlanceFollowUp(
+  report: GlanceReport,
+  messagesById: ReadonlyMap<string, MessageRecord>,
+): GlanceReport {
+  let staleOverview = false;
+  const importantItems = report.importantItems.map((item): GlanceImportantItem => {
+    const states = item.messageIds.map((id) => {
+      const message = messagesById.get(id);
+      return message && followUpStatus(message);
+    });
+    if (states.some((state) => state !== "pending")) staleOverview = true;
+    const done = states.length > 0 && states.every((state) => state === "done");
+    if (!done && item.tag && item.tag !== IMPORTANT_TAG && !FOLLOW_UP_TEXT.test(item.tag))
+      return item;
+    const pending = states.includes("pending");
+    return {
+      ...item,
+      tag: pending ? "待跟进" : IMPORTANT_TAG,
+      urgency: !done && item.urgency === "urgent" ? "urgent" : pending ? "action" : "info",
+    };
+  });
+  return {
+    ...report,
+    importantItems,
+    overview: staleOverview && FOLLOW_UP_TEXT.test(report.overview) ? "" : report.overview,
+  };
+}
+
+// 用户更改邮件状态后，读取时即可更新速览和首页，无需再次调用模型。
 export function projectGlance(
   record: GlanceStateRecord,
   messages: MessageRecord[],
@@ -31,6 +65,7 @@ export function projectGlance(
     !report.importantItems.some((item) =>
       item.messageIds.some((id) => live.get(id)?.category === "verification"),
     );
+  let visible = report;
   if (!unchanged) {
     // 混合分组可能包含已删邮件的主题、摘要或金额。拆开后只采用仍可见的来源。
     const intact = (group: { messageIds: string[] }) =>
@@ -44,7 +79,12 @@ export function projectGlance(
         const message = live.get(id);
         if (!message || message.category === "verification") return [];
         return [
-          { ...sourceText(message), urgency: "action" as const, tag: "需跟进", messageIds: [id] },
+          {
+            ...sourceText(message),
+            urgency: "info" as const,
+            tag: IMPORTANT_TAG,
+            messageIds: [id],
+          },
         ];
       });
     });
@@ -58,10 +98,11 @@ export function projectGlance(
       },
       live,
     );
-    state.report = current.report;
+    visible = current.report;
   }
   return {
     ...state,
+    report: applyGlanceFollowUp(visible, live),
     sourceCount: messages.length,
     focusCount,
     normalCount: messages.length - focusCount,

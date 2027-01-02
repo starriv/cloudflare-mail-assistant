@@ -127,27 +127,32 @@ test("an incomplete address stays in the editor while the rest is saved", async 
   await expect(editor.getByRole("button", { name: "Save changes" })).toBeEnabled();
 });
 
+function seedReplyDraft(mail: MailServer, standalone = false) {
+  const original = messages[0];
+  if (!original) throw new Error("Missing invoice fixture");
+  const path = `/dashboard/api/mailbox/messages/${original.id}`;
+  const replyTo = "replies@northwind.example";
+  const subject = "Saved reply";
+  mail.drafts.set("saved-reply", {
+    id: "saved-reply",
+    replyToMessageId: standalone ? null : original.id,
+    to: [{ address: replyTo }],
+    cc: [],
+    bcc: [],
+    attachments: [],
+    subject,
+    textBody: "My previous edits",
+    updatedAt: new Date().toISOString(),
+  });
+  return { original, path, replyTo, subject };
+}
+
 for (const source of ["inbound", "outbound", "missing", "standalone"] as const) {
   test(`reopening a draft checks the Reply-To address against its source (${source})`, async ({
     page,
     mail,
   }) => {
-    const original = messages[0];
-    if (!original) throw new Error("Missing invoice fixture");
-    const path = `/dashboard/api/mailbox/messages/${original.id}`;
-    const replyTo = "replies@northwind.example";
-    const subject = "Saved reply";
-    mail.drafts.set("saved-reply", {
-      id: "saved-reply",
-      replyToMessageId: source === "standalone" ? null : original.id,
-      to: [{ address: replyTo }],
-      cc: [],
-      bcc: [],
-      attachments: [],
-      subject,
-      textBody: "My previous edits",
-      updatedAt: new Date().toISOString(),
-    });
+    const { original, path, replyTo, subject } = seedReplyDraft(mail, source === "standalone");
     mail.tamper = (url) => {
       if (url !== path) return;
       if (source === "missing") return Response.json({ error: "Not found" }, { status: 404 });
@@ -164,13 +169,26 @@ for (const source of ["inbound", "outbound", "missing", "standalone"] as const) 
     await expect(editor.getByLabel(/^Message/)).toHaveValue("My previous edits");
     if (source === "inbound") {
       await expect(hint).toContainText(original.fromAddress);
+      await expect(hint).toContainText(replyTo);
       await to.fill(original.fromAddress);
       await expect(hint).toHaveCount(0);
+      for (const field of ["Cc", "Bcc"]) {
+        await editor.getByRole("button", { name: `Add ${field}`, exact: true }).click();
+        const input = editor.getByLabel(field, { exact: true });
+        await input.fill(`Billing <${replyTo.toUpperCase()}>`);
+        await expect(hint).toBeVisible();
+        await expect(input).toHaveAccessibleDescription(/requested replies at a different address/);
+        await input.fill("");
+        await expect(hint).toHaveCount(0);
+      }
       await to.fill(`${original.fromAddress}, Billing <${replyTo.toUpperCase()}>`);
       await expect(hint).toBeVisible();
     } else {
       await expect(hint).toHaveCount(0);
     }
+    await expect(editor.getByText(/original message is no longer available/)).toHaveCount(
+      source === "missing" ? 1 : 0,
+    );
     expect(mail.requests("GET", /\/mailbox\/messages\/[^/]+$/)).toHaveLength(
       source === "standalone" ? 0 : 1,
     );
@@ -178,6 +196,90 @@ for (const source of ["inbound", "outbound", "missing", "standalone"] as const) 
     expect(mail.requests("GET", /\/body\?/)).toHaveLength(0);
   });
 }
+
+for (const failure of ["503", "network"] as const) {
+  test(`a failed Reply-To check blocks sending but permits editing and retry (${failure})`, async ({
+    page,
+    mail,
+  }) => {
+    const { original, path, replyTo, subject } = seedReplyDraft(mail);
+    if (failure === "network") mail.drop = /^GET .*\/mailbox\/messages\/[^/]+$/;
+    mail.tamper = (url) => {
+      if (url === path) return Response.json({ error: "Unavailable" }, { status: 503 });
+    };
+    await page.goto(`${mail.origin}/dashboard/sent?tab=drafts`);
+    await page.getByRole("button", { name: subject, exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Edit draft" });
+    const send = editor.getByRole("button", { name: "Send", exact: true });
+    await expect(editor.getByText(/Checking the original reply address/)).toBeVisible();
+    await expect(send).toBeDisabled();
+    const alert = editor.getByRole("alert").filter({ hasText: /Couldn't check the original/ });
+    await expect(alert).toBeVisible({ timeout: 12_000 });
+    await expect(send).toBeDisabled();
+    const body = editor.getByLabel(/^Message/);
+    await body.fill("Still editing");
+    await expect.poll(() => onlyDraft(mail).textBody).toBe("Still editing");
+    await expect(send).toBeDisabled();
+    mail.drop = null;
+    mail.tamper = (url) => {
+      if (url === path) return Response.json({ ...original, replyTo });
+    };
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(editor.getByText(/requested replies at a different address/)).toContainText(
+      replyTo,
+    );
+    await expect(alert).toHaveCount(0);
+    await expect(send).toBeEnabled();
+    await expect(body).toHaveValue("Still editing");
+    expect(mail.sent).toHaveLength(0);
+  });
+}
+
+test("a changed Bcc blocks a stale draft until it is reopened and reviewed", async ({
+  page,
+  mail,
+}) => {
+  const { subject, replyTo } = seedReplyDraft(mail, true);
+  await page.goto(`${mail.origin}/dashboard/sent?tab=drafts`);
+  const open = page.getByRole("button", { name: subject, exact: true });
+  await open.click();
+  const editor = page.getByRole("dialog", { name: "Edit draft" });
+  const send = editor.getByRole("button", { name: "Send", exact: true });
+  await expect(editor.getByLabel(/^To/)).toHaveValue(replyTo);
+  const bcc = [{ address: "other@northwind.example" }];
+  mail.drafts.set("saved-reply", { ...onlyDraft(mail), bcc });
+  const endpoint = /\/drafts\/saved-reply\/send$/;
+  mail.tamper = (path) => {
+    if (endpoint.test(path)) {
+      return Response.json(
+        { error: "Conflict", reason: "DRAFT_RECIPIENTS_CHANGED" },
+        { status: 409 },
+      );
+    }
+  };
+  await send.click();
+  await expect(editor.getByRole("alert")).toContainText("Reopen the draft");
+  await expect(send).toBeDisabled();
+  await expect(editor.getByLabel(/^Message/)).toBeDisabled();
+  expect(mail.sent).toHaveLength(0);
+  expect(mail.requests("PATCH", DRAFT)).toHaveLength(0);
+  const recipients = { to: [{ address: replyTo }], cc: [], bcc: [] };
+  expect(JSON.parse(mail.requests("POST", endpoint)[0]?.body ?? "{}")).toEqual({
+    expectedRecipients: recipients,
+  });
+
+  mail.tamper = null;
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await open.click();
+  await expect(editor.getByLabel("Bcc", { exact: true })).toHaveValue("other@northwind.example");
+  await send.click();
+  await expect(editor).toHaveCount(0);
+  expect(JSON.parse(mail.requests("POST", endpoint)[1]?.body ?? "{}")).toEqual({
+    expectedRecipients: { ...recipients, bcc },
+  });
+  expect(mail.sent).toHaveLength(1);
+});
 
 test("automatic saving never replaces an HTML version", async ({ page, mail }) => {
   mail.drafts.set("draft-html", {

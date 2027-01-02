@@ -24,6 +24,7 @@ function createSqliteD1(withV2 = true): { sqlite: DatabaseSync; db: D1Database }
   if (withV2) {
     sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
     sqlite.exec(readFileSync("migrations/0003_maintenance.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0004_message_follow_up.sql", "utf8"));
   }
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
@@ -806,6 +807,164 @@ function setupGlance(run: AiRunner["run"]) {
 }
 
 describe("速览与待办的并发和来源校验", () => {
+  it("模型漏列、空摘要和旧的跟进标签均以邮件的实际跟进状态为准", async () => {
+    const messages = [
+      makeMsg("focus", { action: "forward", followUp: "none" }),
+      makeMsg("cleared", { category: "action_required", followUp: "none" }),
+      makeMsg("done", { category: "action_required", followUp: "done" }),
+      makeMsg("pending", { category: "action_required", followUp: "pending" }),
+      makeMsg("paid", { followUp: "done" }),
+      makeMsg("alert", { followUp: "none" }),
+    ];
+    const { service, store } = setupGlance(async () => ({
+      overview: "六封未读",
+      importantItems: [
+        { title: "已移除", summary: "申请", tag: "需跟进", messageIds: ["cleared"] },
+        { title: "无摘要", summary: "", messageIds: ["done"] },
+        {
+          title: "账单",
+          summary: "本月账单",
+          tag: "需付款",
+          urgency: "urgent",
+          messageIds: ["paid"],
+        },
+        {
+          title: "登录",
+          summary: "异地登录",
+          tag: "安全提醒",
+          urgency: "urgent",
+          messageIds: ["alert"],
+        },
+      ],
+    }));
+    for (const message of messages) await store.save(message);
+    const { report } = (await service.refresh({ trigger: "manual" })).state;
+    expect.assert(report);
+    const items = new Map(report.importantItems.map((item) => [item.messageIds[0], item]));
+    for (const id of ["focus", "cleared", "done", "paid"]) {
+      expect(items.get(id)).toMatchObject({ tag: "重点邮件", urgency: "info" });
+    }
+    expect(items.get("pending")).toMatchObject({ tag: "待跟进", urgency: "action" });
+    expect(items.get("alert")).toMatchObject({ tag: "安全提醒", urgency: "urgent" });
+    expect(report.overview).toBe("六封未读");
+  });
+
+  it("多封来源均完成后速览移除紧急动作标签，部分完成和重新跟进时仍保留提示", async () => {
+    const { service, store, mailbox } = setupGlance(async () => ({
+      overview: "两封账单",
+      importantItems: [
+        {
+          title: "账单",
+          summary: "本月账单",
+          tag: "需付款",
+          urgency: "urgent",
+          messageIds: ["a", "b"],
+        },
+      ],
+      todos: [{ title: "核对账单", fingerprint: "bills", messageIds: ["a", "b"] }],
+    }));
+    for (const id of ["a", "b"]) await store.save(makeMsg(id, { followUp: "pending" }));
+    const first = await service.refresh({ trigger: "manual" });
+    const urgent = { tag: "需付款", urgency: "urgent" };
+    expect(first.state.report?.importantItems[0]).toMatchObject(urgent);
+    await mailbox.patch("a", { followUp: "done" }, now);
+    expect((await service.getGlance()).state.report?.importantItems[0]).toMatchObject(urgent);
+    await mailbox.patch("b", { followUp: "done" }, now);
+    const completed = await service.getGlance();
+    expect(completed.state.generation).toBe(first.state.generation);
+    expect(completed.state.report?.importantItems[0]).toMatchObject({
+      tag: "重点邮件",
+      urgency: "info",
+    });
+    expect(completed.todos[0]?.status).toBe("open");
+    await mailbox.patch("a", { followUp: "pending" }, now);
+    expect((await service.getGlance()).state.report?.importantItems[0]).toMatchObject(urgent);
+  });
+
+  it("整组已完成期间重新整理速览，重新跟进时仍能恢复原标签和紧急度", async () => {
+    const urgent = { tag: "需付款", urgency: "urgent" };
+    const completed = { tag: "重点邮件", urgency: "info" };
+    const { service, store, repo, mailbox } = setupGlance(async () => ({
+      overview: "两封账单需要尽快处理。",
+      importantItems: [{ title: "账单", summary: "本月账单", ...urgent, messageIds: ["a", "b"] }],
+    }));
+    for (const id of ["a", "b"]) await store.save(makeMsg(id, { followUp: "pending" }));
+    await service.refresh({ trigger: "manual" });
+    await mailbox.batch(["a", "b"], "complete_follow_up", now);
+    const refreshed = await service.refresh({ trigger: "manual", force: true });
+    expect(refreshed.state.report?.importantItems[0]).toMatchObject(completed);
+    expect(refreshed.state.report?.overview).toBe("");
+    expect((await repo.getState())?.report?.importantItems[0]).toMatchObject(urgent);
+    await mailbox.patch("a", { followUp: "pending" }, now);
+    const reopened = await service.getGlance();
+    expect(reopened.state.generation).toBe(refreshed.state.generation);
+    expect(reopened.state.report?.importantItems[0]).toMatchObject(urgent);
+
+    // 窗口内出现新邮件，原分组仍完整时也必须应用实时状态。
+    await store.save(makeMsg("extra"));
+    await mailbox.patch("a", { followUp: "done" }, now);
+    expect((await service.getGlance()).state.report?.importantItems[0]).toMatchObject(completed);
+  });
+
+  it.each([
+    ["账单需尽快处理。", ""],
+    ["帳單需要盡快處理。", ""],
+    ["账单已确认，无需处理。", "账单已确认，无需处理。"],
+    ["账单不需要尽快处理。", "账单不需要尽快处理。"],
+    ["已付款，不再需要处理。", "已付款，不再需要处理。"],
+    ["没有待处理的账单。", "没有待处理的账单。"],
+    ["帳單已確認，無需跟進。", "帳單已確認，無需跟進。"],
+  ])("完成跟进后按概览原意隐藏过时提示「%s」", async (overview, expected) => {
+    const { service, store } = setupGlance(async () => ({
+      overview,
+      importantItems: [{ title: "账单", summary: "上月账单", messageIds: ["bill"] }],
+    }));
+    await store.save(makeMsg("bill", { followUp: "done" }));
+    const { state } = await service.refresh({ trigger: "manual" });
+    expect(state.report?.overview).toBe(expected);
+  });
+
+  it("复用旧快照时完成、移除和重新跟进立即生效，单封与多封待办仍可独立操作", async () => {
+    const { service, store, repo, mailbox, sqlite } = setupGlance(async () => ({
+      overview: "有一封需要跟进。",
+      importantItems: [
+        { title: "邀请", summary: "邀请参加会议", tag: "需跟进", messageIds: ["a"] },
+      ],
+      todos: [
+        { title: "确认时间", fingerprint: "time", messageIds: ["a"] },
+        { title: "核对参会人", fingerprint: "list", messageIds: ["a", "b"] },
+      ],
+    }));
+    await store.save(makeMsg("a", { category: "action_required", followUp: "pending" }));
+    await store.save(makeMsg("b", { followUp: "pending" }));
+    const first = await service.refresh({ trigger: "manual" });
+    expect(first.state.report?.importantItems[0]?.tag).toBe("待跟进");
+    sqlite.exec(
+      "UPDATE ai_glance_state SET report_json = json_set(report_json, '$.importantItems[0].tag', '需跟进')",
+    );
+    await mailbox.patch("a", { followUp: "done" }, now);
+    const completed = await service.getGlance();
+    expect(completed.state.generation).toBe(first.state.generation);
+    expect(completed.state.report?.overview).toBe("");
+    expect(completed.state.report?.importantItems[0]).toMatchObject({
+      title: "邀请",
+      tag: "重点邮件",
+      urgency: "info",
+    });
+    expect(completed.state.report?.importantItems[1]?.tag).toBe("待跟进");
+    expect(completed.todos.map((todo) => todo.status)).toEqual(["open", "open"]);
+    const shared = completed.todos.find((todo) => todo.fingerprint === "list");
+    expect(shared?.sourceMessageIds).toEqual(["a", "b"]);
+    await repo.patchTodo(shared?.id ?? "", "done", now);
+    expect((await mailbox.get("b"))?.followUp).toBe("pending");
+    await mailbox.patch("a", { followUp: "none" }, now);
+    expect((await service.getGlance()).state.report?.importantItems[0]?.tag).toBe("重点邮件");
+    await mailbox.patch("a", { followUp: "pending" }, now);
+    const reopened = await service.getGlance();
+    expect(reopened.state.report?.importantItems[0]?.tag).toBe("待跟进");
+    expect(reopened.todos.find((todo) => todo.id === shared?.id)?.status).toBe("done");
+  });
+
   it("并发到达的相同邮件只调用一次模型，新邮件抢先完成后旧结果不能写入待办", async () => {
     let signalStart!: () => void;
     let finish!: (value: unknown) => void;
@@ -1047,6 +1206,10 @@ it("合并摘要的部分来源已删，保留其余需处理的邮件，去掉�
   await mailbox.batch(["secret"], "delete", now);
   const result = await service.getGlance();
   expect(result.state.report?.importantItems[0]?.messageIds).toEqual(["keep"]);
+  expect(result.state.report?.importantItems[0]).toMatchObject({
+    tag: "重点邮件",
+    urgency: "info",
+  });
   expect(JSON.stringify(result)).not.toMatch(/敏感|\$123|secret/);
 });
 

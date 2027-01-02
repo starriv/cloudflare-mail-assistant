@@ -15,6 +15,7 @@ function createDb(withV3 = true): { db: D1Database; sqlite: DatabaseSync } {
   sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
   if (withV3) {
     sqlite.exec(readFileSync("migrations/0003_maintenance.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0004_message_follow_up.sql", "utf8"));
   }
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
@@ -253,18 +254,11 @@ describe("清理失败与重试", () => {
   });
 
   it("0003 迁移一次性清除纯验证码待办并保留混合或正常待办", async () => {
-    const { db, sqlite } = createDb(false);
-    const store = new D1MessageStore(db);
-    await store.save(
-      makeRecord("otp-deleted", {
-        category: "verification",
-        action: "forward",
-        deletedAt: "2026-12-10T00:00:00.000Z",
-      }),
-    );
-    await store.save(makeRecord("task-msg", { category: "action_required", action: "forward" }));
-
+    const { sqlite } = createDb(false);
     sqlite.exec(`
+      INSERT INTO messages (id, received_at, from_address, to_address, subject, category, action, decision_source, decision_reason, deleted_at)
+      VALUES ('otp-deleted','t','a','b','1','verification','forward','ai','','2026-12-10T00:00:00.000Z'),
+             ('task-msg','t','a','b','2','action_required','forward','ai','',NULL);
       INSERT INTO ai_glance_todos (id, fingerprint, title, priority, status, source_message_ids_json, first_seen_at, last_seen_at, updated_at) VALUES
         ('todo-otp', 'otp-only', '输入验证码验证账户', 'high', 'dismissed', '["otp-deleted"]', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z'),
         ('todo-mixed', 'mixed', '处理任务并顺带看码', 'high', 'open', '["otp-deleted","task-msg"]', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z'),

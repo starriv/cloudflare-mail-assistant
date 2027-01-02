@@ -1,4 +1,5 @@
 import type { V1MessageSummaryDto } from "@server/api/dto";
+import { FOLLOW_UP_TRANSITIONS } from "@server/domain/message-state";
 
 type SelectedMail = Pick<V1MessageSummaryDto, "id" | "isRead" | "archivedAt">;
 
@@ -19,6 +20,28 @@ export function selectionActions(items: readonly SelectedMail[]): {
       ? { op: "archive", ids: unarchived.map((item) => item.id) }
       : { op: "unarchive", ids },
   };
+}
+
+// Menu order and labels are local. The server and both menus share the same transitions.
+const followUpOptions = [
+  { id: "complete", op: "complete_follow_up" },
+  { id: "add", op: "follow_up" },
+  { id: "reopen", op: "reopen_follow_up" },
+  { id: "clear", op: "clear_follow_up" },
+] as const;
+
+export function followUpActions(
+  items: readonly Pick<V1MessageSummaryDto, "id" | "direction" | "followUp">[],
+) {
+  const inbound = items.filter((item) => item.direction === "inbound");
+  return followUpOptions
+    .map((option) => ({
+      ...option,
+      ids: FOLLOW_UP_TRANSITIONS[option.op].from.flatMap((from) =>
+        inbound.filter((item) => item.followUp === from).map((item) => item.id),
+      ),
+    }))
+    .filter((action) => action.ids.length > 0);
 }
 
 // Shift extends the last checkbox action in display order, including across loaded pages.

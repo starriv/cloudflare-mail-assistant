@@ -29,6 +29,7 @@ const mail: V1MessageSummaryDto = {
   dmarc: "pass",
   hasRaw: false,
   hasAttachments: false,
+  followUp: "none",
   isRead: true,
   isStarred: true,
   archivedAt: null,
@@ -64,6 +65,7 @@ describe.each(["inbound", "outbound"] as const)("%s 邮件列表", (direction) =
         ? createElement(MessageTable, {
             ...props,
             filters: { view: "inbox", q: "", category: "", outcome: "" },
+            onFollowUp: vi.fn(),
             onCategory: vi.fn(),
             onCopyValue: vi.fn(),
           })
@@ -112,6 +114,7 @@ describe.each([true, false])("收件分类与处理方式 (mobile=%s)", (isMobil
         filters: { view, category: "", outcome, q: "" },
         hasMore: false,
         selection: makeSelection(isMobile, false),
+        onFollowUp: vi.fn(),
         onCategory: vi.fn(),
         onOpen: vi.fn(),
         onToggleStar: vi.fn(),
@@ -138,6 +141,30 @@ describe.each([true, false])("收件分类与处理方式 (mobile=%s)", (isMobil
     expect(html.match(/>验证码</g)).toHaveLength(isMobile ? 2 : 1);
   });
 
+  it("跟进状态只影响跟进按钮，始终保留分类入口", () => {
+    const pending = render("all", "forward", "", { followUp: "pending" });
+    const done = render("all", "forward", "", { followUp: "done" });
+    for (const html of [pending, done]) {
+      expect(html).toContain('aria-label="只看「请求与提醒」"');
+      expect(html).not.toContain("待处理");
+    }
+    expect(pending).toContain('aria-label="跟进状态 · 待跟进 · 周报"');
+    expect(done).toContain('aria-label="跟进状态 · 已完成 · 周报"');
+    expect(render("all", "forward")).toContain('aria-label="标为待跟进 · 周报"');
+  });
+
+  it("仅在有效期内显示稍后处理时间，归档或拦截时隐藏", () => {
+    const future = { snoozedUntil: "2099-03-01T12:00:00Z" };
+    expect(render("all", "forward", "", future)).toContain("延后至");
+    expect(render("all", "quarantine", "", future)).not.toContain("延后至");
+    expect(render("all", "inbox", "", { ...future, archivedAt: mail.receivedAt })).not.toContain(
+      "延后至",
+    );
+    expect(render("all", "inbox", "", { snoozedUntil: "2001-01-01T12:00:00Z" })).not.toContain(
+      "延后至",
+    );
+  });
+
   it("复核状态不占用额外一行，仍显示验证失败提醒", () => {
     const reviewed = render("focus", "forward", "", { escalated: true });
     expect(reviewed).toBe(render("focus", "forward"));
@@ -147,7 +174,7 @@ describe.each([true, false])("收件分类与处理方式 (mobile=%s)", (isMobil
   });
   it("在处理方式固定的视图中保留分类筛选并省略重复结果", () => {
     const focus = render("focus", "forward");
-    expect(focus).toContain('aria-label="只看「待处理」"');
+    expect(focus).toContain('aria-label="只看「请求与提醒」"');
     expect(focus).not.toContain("重点邮件");
     expect(focus).not.toContain("处理方式");
     expect(render("inbox", "inbox")).not.toContain("普通收件");

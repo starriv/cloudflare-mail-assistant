@@ -3,6 +3,7 @@ import { useIsMutating } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { queryClient, useMailboxCounts, useMe } from "@/api";
+import { useMailboxExpiry } from "@/api/hooks/use-snooze-expiry";
 import { applyUpdate, hideUpdate, setUnreadBadge, useAppStatus } from "@/lib/pwa";
 import { useSessionExpired } from "@/lib/session";
 import { useHasUnsavedWork } from "@/lib/unsaved-work";
@@ -10,13 +11,15 @@ import { SessionNotice } from "./session-notice";
 
 const FOCUS_CHECK_INTERVAL_MS = 60_000;
 
-function useMailboxSession(standalone: boolean, expired: boolean, dirty: boolean) {
+function useMailboxSession(expired: boolean, dirty: boolean) {
   const { data, dataUpdatedAt, refetch } = useMe();
   const email = data?.email;
   const owner = useRef(email);
   const switched = Boolean(owner.current && email && owner.current !== email);
-  const counts = useMailboxCounts(standalone);
+  // The mobile nav is unmounted while closed. Keep the shared deadline active on Overview too.
+  const counts = useMailboxCounts(!expired && !switched);
   const unread = counts.data?.focusUnread;
+  useMailboxExpiry(expired || switched ? null : counts.data?.nextSnoozedUntil);
 
   useEffect(() => {
     if (!email) return;
@@ -46,11 +49,11 @@ function useMailboxSession(standalone: boolean, expired: boolean, dirty: boolean
 
 export function AppStatus() {
   const { t } = useTranslation();
-  const { offline, standalone, update, dismissed } = useAppStatus();
+  const { offline, update, dismissed } = useAppStatus();
   const expired = useSessionExpired();
   const busy = useIsMutating() > 0;
   const dirty = useHasUnsavedWork();
-  const switched = useMailboxSession(standalone, expired, dirty);
+  const switched = useMailboxSession(expired, dirty);
   const offerUpdate = update && !dismissed && !offline && !expired && !switched;
   const label = offline
     ? t("pwa.offline")

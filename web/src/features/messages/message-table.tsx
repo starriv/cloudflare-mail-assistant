@@ -1,5 +1,6 @@
-import { Copy, Paperclip } from "@phosphor-icons/react";
+import { Clock, Copy, Paperclip } from "@phosphor-icons/react";
 import type { V1MessageSummaryDto } from "@server/api/dto";
+import { activeSnooze } from "@server/domain/message-state";
 import type { Action } from "@server/domain/types";
 import { cn } from "cn";
 import { useTranslation } from "react-i18next";
@@ -15,7 +16,9 @@ import {
 } from "@/components/ui/table";
 import { MailHeading, MailMatch, MailRow } from "@/features/messages/mail-list-parts";
 import type { MailTableSelection } from "@/features/messages/use-mail-selection";
+import { useDateFormat } from "@/lib/format";
 import type { MailboxFilters } from "@/lib/url-state";
+import { FollowUpControl, type FollowUpProps } from "./follow-up";
 import { MailCategory, MailOutcome } from "./mail-classification";
 
 export const senderOf = (m: { fromName: string | null; fromAddress: string }) =>
@@ -65,9 +68,12 @@ const VIEW_ACTION: Partial<Record<MailboxFilters["view"], Action>> = {
 
 export function MessageTable({
   items,
+  now = Date.now(),
   filters,
   hasMore,
   onCategory,
+  onFollowUp,
+  pendingFollowUpIds,
   selectedId,
   selection,
   onToggleStar,
@@ -76,8 +82,11 @@ export function MessageTable({
 }: {
   filters: Pick<MailboxFilters, "q" | "category" | "view" | "outcome">;
   hasMore: boolean;
+  onFollowUp: FollowUpProps["onChange"];
+  pendingFollowUpIds?: ReadonlySet<string>;
   onCategory: (value: MailboxFilters["category"]) => void;
   items: V1MessageSummaryDto[];
+  now?: number;
   selectedId?: string;
   selection: MailTableSelection;
   onToggleStar: (id: string, nextStarred: boolean) => void;
@@ -85,6 +94,7 @@ export function MessageTable({
   onOpen: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const fmt = useDateFormat();
   const { isMobile, selecting } = selection;
   const { q: keyword, category, view, outcome } = filters;
   // Only omit an outcome already stated by the view or filter. A mixed view can
@@ -113,9 +123,9 @@ export function MessageTable({
               {t("messages.colCategory")}
             </TableHead>
           )}
-          {!isMobile && showOutcome && (
-            <TableHead scope="col" data-mail-outcome="">
-              {t("messages.colOutcome")}
+          {!isMobile && (
+            <TableHead scope="col" data-mail-follow-up="">
+              {t("mailbox.followUp.label")}
             </TableHead>
           )}
           <TableHead scope="col" align="right">
@@ -165,6 +175,15 @@ export function MessageTable({
             </button>
           );
 
+          const followUp = (
+            <FollowUpControl
+              message={m}
+              disabled={pendingFollowUpIds?.has(m.id)}
+              selecting={selecting}
+              onChange={onFollowUp}
+            />
+          );
+
           const chips: [string, string | undefined][] = [
             [t("messages.detail.otp"), m.keyInfo.verificationCode],
             [t("messages.detail.amount"), m.keyInfo.amount],
@@ -172,12 +191,22 @@ export function MessageTable({
             [t("messages.detail.tracking"), m.keyInfo.trackingNumber],
           ];
           const showArchived = m.archivedAt && view !== "archived";
+          const snooze = activeSnooze(m, now);
           const activeChips = chips.filter((c): c is [string, string] => Boolean(c[1]));
 
-          const extras = (showArchived || dmarcFailed || activeChips.length > 0) && (
+          const extras = (showArchived || snooze || dmarcFailed || activeChips.length > 0) && (
             <div className="flex max-w-full flex-wrap items-center gap-2 font-normal lg:gap-1.5">
               {showArchived && (
                 <span className="text-xs text-glaze-muted">{t("mailbox.views.archived")}</span>
+              )}
+              {snooze && (
+                <time
+                  dateTime={snooze}
+                  className="inline-flex items-center gap-1 text-xs text-glaze-muted"
+                >
+                  <Clock size={14} aria-hidden="true" />
+                  {t("mailbox.snooze.untilBadge", { time: fmt.short(snooze) })}
+                </time>
               )}
               {dmarcFailed && (
                 <HueTag hue="coral" size="xs" className="max-w-full whitespace-normal">
@@ -284,8 +313,8 @@ export function MessageTable({
                 </div>
 
                 {isMobile ? (
-                  <div className="flex flex-wrap items-center gap-x-4 overflow-clip text-[12.5px] font-normal text-glaze-muted [overflow-clip-margin:4px]">
-                    <span className="inline-flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] font-normal text-glaze-muted">
+                    <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
                       {categoryButton}
                       {showOutcome && (
                         <>
@@ -294,8 +323,9 @@ export function MessageTable({
                         </>
                       )}
                     </span>
+                    <span className="ms-auto">{followUp}</span>
                     {preview && (
-                      <p className="relative m-0 min-w-0 flex-1 basis-32 before:absolute before:inset-y-1 before:-start-2 before:w-px before:bg-glaze-border">
+                      <p className="m-0 min-w-0 basis-full pb-0.5">
                         <span className="block truncate">
                           <MailMatch text={preview} keyword={keyword} />
                         </span>
@@ -313,11 +343,16 @@ export function MessageTable({
                 {isMobile && extras}
               </th>
 
-              {!isMobile && <TableCell data-mail-category="">{categoryButton}</TableCell>}
-              {!isMobile && showOutcome && (
-                <TableCell data-mail-outcome="" className="whitespace-nowrap text-[12.5px]">
-                  <MailOutcome action={m.action} />
-                </TableCell>
+              {!isMobile && (
+                <>
+                  <TableCell data-mail-category="">
+                    <div className="flex flex-col items-start text-xs">
+                      {categoryButton}
+                      {showOutcome && <MailOutcome action={m.action} />}
+                    </div>
+                  </TableCell>
+                  <TableCell data-mail-follow-up="">{followUp}</TableCell>
+                </>
               )}
             </MailRow>
           );

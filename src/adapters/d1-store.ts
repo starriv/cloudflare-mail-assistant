@@ -1,9 +1,11 @@
+import { activeSnooze, followUpStatus } from "../domain/message-state";
 import {
   ACTIONS,
   type AuthResult,
   CATEGORIES,
   type Category,
   DIRECTIONS,
+  FOLLOW_UP_STATUSES,
   IMPORTANCE,
   type Importance,
   type KeyInfo,
@@ -46,6 +48,7 @@ export interface Row {
   has_attachments?: number;
   is_read?: number;
   is_starred?: number;
+  follow_up?: string;
   archived_at?: string | null;
   snoozed_until?: string | null;
   updated_at?: string;
@@ -74,7 +77,7 @@ export function bumpSyncSeq(db: D1Database): D1PreparedStatement {
 
 /** 软删除墓碑只保留 id / 时间戳 / sync_seq，清空正文、摘要、关键信息等内容列 */
 export const TOMBSTONE_SET_SQL = `deleted_at = ?, updated_at = ?, raw_key = NULL, sync_seq = ${SYNC_SEQ_SQL},
-  subject = '', from_address = '', from_name = NULL, to_address = '', summary = NULL, snippet = NULL,
+  follow_up = 'none', snoozed_until = NULL, subject = '', from_address = '', from_name = NULL, to_address = '', summary = NULL, snippet = NULL,
   key_info = '{}', classifier_trace = NULL, decision_reason = '', cc = '[]', bcc = '[]', reply_to = NULL,
   message_id = NULL, in_reply_to = NULL, references_json = '[]', auth = '{}'`;
 
@@ -134,8 +137,8 @@ export class D1MessageStore implements MessageStore {
           category, importance, confidence, summary, key_info,
           action, decision_source, decision_reason, auth, classifier_trace, sender_rule_id, raw_key,
           direction, thread_id, in_reply_to, references_json, cc, bcc, reply_to,
-          snippet, has_attachments, is_read, is_starred, archived_at, snoozed_until, updated_at, deleted_at, sync_seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNC_SEQ_SQL})`,
+          snippet, has_attachments, is_read, is_starred, follow_up, archived_at, snoozed_until, updated_at, deleted_at, sync_seq
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SYNC_SEQ_SQL})`,
       )
       .bind(
         r.id,
@@ -168,8 +171,9 @@ export class D1MessageStore implements MessageStore {
         r.hasAttachments ? 1 : 0,
         r.isRead ? 1 : 0,
         r.isStarred ? 1 : 0,
+        followUpStatus(r),
         r.archivedAt ?? null,
-        r.snoozedUntil ?? null,
+        activeSnooze(r, Date.parse(r.receivedAt)),
         updatedAt,
         r.deletedAt ?? null,
       );
@@ -290,6 +294,7 @@ export function fromRow(row: Row): MessageRecord {
     hasAttachments: Boolean(row.has_attachments),
     isRead: Boolean(row.is_read),
     isStarred: Boolean(row.is_starred),
+    followUp: oneOf(FOLLOW_UP_STATUSES, row.follow_up ?? null) ?? "none",
     archivedAt: row.archived_at ?? null,
     snoozedUntil: row.snoozed_until ?? null,
     updatedAt: row.updated_at || row.received_at,

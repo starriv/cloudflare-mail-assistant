@@ -107,7 +107,12 @@ export function MailRow({
     <TableRow
       data-unread={!m.isRead || undefined}
       data-state={m.id === selectedId || checked ? "selected" : undefined}
-      onClick={(event) => (selecting ? onToggleCheck(m.id, event.shiftKey) : onOpen(m.id))}
+      onClick={(event) => {
+        // Menu items live in a portal, but their clicks still bubble through React.
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (selecting) onToggleCheck(m.id, event.shiftKey);
+        else onOpen(m.id);
+      }}
       aria-disabled={(selecting && pending) || undefined}
       className={cn(
         selecting && pending ? "cursor-wait" : "cursor-pointer",

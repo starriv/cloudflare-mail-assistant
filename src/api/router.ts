@@ -14,7 +14,11 @@ import type { Mailer, MessageStore, RawArchive } from "../ports";
 import type { AiMailAssistant, DraftGenerationResult } from "./ai-assistant";
 import { type AttachmentsRepository, toPublicAttachment } from "./attachments-repo";
 import { type ApiPrincipal, authenticateV1, hasScope, type TokenStore } from "./auth";
-import type { PatchGlanceTodoResponse, RemoteImagesDecision } from "./contract";
+import {
+  DRAFT_RECIPIENTS_CHANGED,
+  type PatchGlanceTodoResponse,
+  type RemoteImagesDecision,
+} from "./contract";
 import type { DevicesRepository } from "./devices-repo";
 import type { DraftsRepository } from "./drafts-repo";
 import { toV1DetailDto, toV1SummaryDto } from "./dto";
@@ -49,6 +53,7 @@ import {
   parseSyncQuery,
   parseV1MessageQuery,
   RefreshGlanceSchema,
+  SendDraftSchema,
   SendMailSchema,
   UpdateDraftSchema,
   UpsertDeviceSchema,
@@ -271,9 +276,10 @@ async function dispatch(
   if (route === "/messages" && method === "GET") {
     requireScope(principal, "mail:read");
     const query = parseV1MessageQuery(params);
-    const page = await deps.mailbox.list(query, deps.now());
+    const now = deps.now();
+    const page = await deps.mailbox.list(query, now);
     return apiJson({
-      items: page.items.map(toV1SummaryDto),
+      items: page.items.map((record) => toV1SummaryDto(record, now)),
       nextCursor: page.nextCursor,
     });
   }
@@ -281,9 +287,10 @@ async function dispatch(
   if (route === "/messages/sync" && method === "GET") {
     requireScope(principal, "mail:read");
     const q = parseSyncQuery(params);
+    const now = deps.now();
     const page = await deps.mailbox.sync(q.afterSeq, q.cursor, q.limit);
     return apiJson({
-      updated: page.updated.map(toV1SummaryDto),
+      updated: page.updated.map((record) => toV1SummaryDto(record, now)),
       deletedIds: page.deletedIds,
       nextCursor: page.nextCursor,
       latestSeq: page.latestSeq,
@@ -294,7 +301,12 @@ async function dispatch(
   if (route === "/messages/batch" && method === "POST") {
     requireScope(principal, "mail:write");
     const body = parseOrThrow(BatchMessagesSchema, readJson(request, bodyBytes));
-    const { affected, rawKeys } = await deps.mailbox.batch(body.ids, body.op, deps.now());
+    const { affected, rawKeys } = await deps.mailbox.batch(
+      body.ids,
+      body.op,
+      deps.now(),
+      body.expectedFollowUpById,
+    );
     scheduleRawDelete(deps, rawKeys);
     return apiJson({ affected });
   }
@@ -319,7 +331,7 @@ async function dispatch(
         },
         makeSendDeps(deps),
       );
-      return { status: 201, data: { message: toV1DetailDto(record) } };
+      return { status: 201, data: { message: toV1DetailDto(record, deps.now()) } };
     });
   }
 
@@ -334,7 +346,7 @@ async function dispatch(
       requireScope(principal, "mail:read");
       const record = await deps.mailbox.get(id);
       if (!record) throw new ApiError(404, "NOT_FOUND", "邮件不存在");
-      return apiJson(toV1DetailDto(record));
+      return apiJson(toV1DetailDto(record, deps.now()));
     }
 
     if (!sub && method === "PATCH") {
@@ -342,7 +354,7 @@ async function dispatch(
       const body = parseOrThrow(PatchMessageSchema, readJson(request, bodyBytes));
       const updated = await deps.mailbox.patch(id, body, deps.now());
       if (!updated) throw new ApiError(404, "NOT_FOUND", "邮件不存在");
-      return apiJson(toV1DetailDto(updated));
+      return apiJson(toV1DetailDto(updated, deps.now()));
     }
 
     if (!sub && method === "DELETE") {
@@ -421,6 +433,10 @@ async function dispatch(
       const record = await deps.mailbox.get(id);
       if (!record) throw new ApiError(404, "NOT_FOUND", "邮件不存在");
 
+      if (record.direction === "outbound") {
+        throw new ApiError(422, "VALIDATION_ERROR", "已发送邮件无法更改收件分类");
+      }
+
       let createdRule: SenderRule | null = null;
       if (body.createSenderRule) {
         if (!deps.policy) {
@@ -450,7 +466,7 @@ async function dispatch(
         deps.now(),
       );
       return apiJson({
-        message: updated ? toV1DetailDto(updated) : null,
+        message: updated ? toV1DetailDto(updated, deps.now()) : null,
         senderRule: createdRule,
       });
     }
@@ -552,13 +568,14 @@ async function dispatch(
     } catch {
       throw new ApiError(400, "BAD_REQUEST", "无效的 threadId 编码");
     }
+    const now = deps.now();
     const items = await deps.mailbox.getThread(threadId);
     if (!items.length) throw new ApiError(404, "NOT_FOUND", "会话不存在");
     return apiJson({
       threadId,
       subject: items[0]?.subject ?? "",
       count: items.length,
-      items: items.map(toV1DetailDto),
+      items: items.map((record) => toV1DetailDto(record, now)),
     });
   }
 
@@ -704,8 +721,33 @@ async function dispatch(
         `drafts:send:${draftId}`,
         deps,
         async () => {
+          const { expectedRecipients } = parseOrThrow(
+            SendDraftSchema,
+            bodyBytes.byteLength ? readJson(request, bodyBytes) : {},
+          );
           const draft = await deps.drafts.get(draftId);
           if (!draft) throw new ApiError(404, "NOT_FOUND", "草稿不存在");
+          if (expectedRecipients) {
+            // Compare the same snapshot passed to the mailer. Display names
+            // do not affect delivery, but moving a Bcc into Cc exposes it.
+            for (const field of ["to", "cc", "bcc"] as const) {
+              const actual = draft[field];
+              const expected = expectedRecipients[field];
+              if (
+                actual.length !== expected.length ||
+                actual.some(({ address }, i) => address.toLowerCase() !== expected[i]?.address)
+              ) {
+                throw new ApiError(
+                  409,
+                  "CONFLICT",
+                  "草稿的收件人已变更，邮件未发送。请重新打开草稿并核对收件人。",
+                  {
+                    reason: DRAFT_RECIPIENTS_CHANGED,
+                  },
+                );
+              }
+            }
+          }
           if (!draft.to.length) {
             throw new ApiError(422, "VALIDATION_ERROR", "草稿缺少收件人");
           }
@@ -734,7 +776,7 @@ async function dispatch(
             },
             makeSendDeps(deps),
           );
-          return { status: 201, data: { message: toV1DetailDto(record) } };
+          return { status: 201, data: { message: toV1DetailDto(record, deps.now()) } };
         },
       );
     }

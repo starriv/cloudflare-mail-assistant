@@ -81,7 +81,7 @@ export function GlanceReportList({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 1. 需要跟进 */}
+      {/* 1. 重点摘要 */}
       {report.importantItems.length > 0 && (
         <Tile
           tabIndex={-1}
@@ -135,7 +135,11 @@ export function GlanceReportList({
                       size="sm"
                       className="max-w-full whitespace-normal"
                     >
-                      {item.tag}
+                      {item.tag === "重点邮件"
+                        ? t("mailbox.views.focus")
+                        : item.tag === "待跟进"
+                          ? t("mailbox.followUp.pending")
+                          : item.tag}
                     </HueTag>
                     {singleId ? (
                       <button

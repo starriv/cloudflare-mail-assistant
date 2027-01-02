@@ -1,9 +1,11 @@
 import { pathOf } from "../dashboard/dto";
+import { activeSnooze, followUpStatus } from "../domain/message-state";
 import type {
   AuthResult,
   Category,
   ClassifierTrace,
   DecisionSource,
+  FollowUpStatus,
   Importance,
   KeyInfo,
   MailAddress,
@@ -37,6 +39,7 @@ export interface V1MessageSummaryDto {
   hasAttachments: boolean;
   isRead: boolean;
   isStarred: boolean;
+  followUp: FollowUpStatus;
   archivedAt: string | null;
   snoozedUntil: string | null;
 }
@@ -55,7 +58,7 @@ export interface V1MessageDetailDto extends V1MessageSummaryDto {
   senderRuleId: string | null;
 }
 
-export function toV1SummaryDto(r: MessageRecord): V1MessageSummaryDto {
+export function toV1SummaryDto(r: MessageRecord, now: Date): V1MessageSummaryDto {
   return {
     id: r.id,
     syncSeq: r.syncSeq ?? 0,
@@ -81,14 +84,15 @@ export function toV1SummaryDto(r: MessageRecord): V1MessageSummaryDto {
     hasAttachments: Boolean(r.hasAttachments),
     isRead: Boolean(r.isRead),
     isStarred: Boolean(r.isStarred),
+    followUp: followUpStatus(r),
     archivedAt: r.archivedAt ?? null,
-    snoozedUntil: r.snoozedUntil ?? null,
+    snoozedUntil: activeSnooze(r, now.getTime()),
   };
 }
 
-export function toV1DetailDto(r: MessageRecord): V1MessageDetailDto {
+export function toV1DetailDto(r: MessageRecord, now: Date): V1MessageDetailDto {
   return {
-    ...toV1SummaryDto(r),
+    ...toV1SummaryDto(r, now),
     messageId: r.messageId,
     inReplyTo: r.inReplyTo ?? null,
     references: r.references ?? [],

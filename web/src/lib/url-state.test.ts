@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  EMPTY_MAILBOX_FILTERS,
   hasActiveFilters,
   hasActiveMailboxFilters,
   hasActiveOutboxFilters,
@@ -59,6 +60,7 @@ describe("URL 状态", () => {
       hasKeyInfo: "",
       hasAttachments: false,
       readStatus: "unread",
+      followUp: "",
       id: "",
     });
     expect(parseMailboxState("?view=sent").view).toBe("focus");
@@ -94,6 +96,34 @@ describe("URL 状态", () => {
       "?unreadOnly=1",
     );
     expect(hasActiveMailboxFilters(parseMailboxState("?readOnly=0&unreadOnly=0"))).toBe(false);
+  });
+
+  it("旧请求类链接只筛选内容分类，跟进状态可独立切换或移除", () => {
+    const category = "?view=all&range=7d&category=action_required";
+    const original = parseMailboxState(category);
+    expect(original).toMatchObject({ category: "action_required", followUp: "" });
+    expect(serializeMailboxState(original)).toBe(category);
+    for (const followUp of ["pending", "done", "none"] as const) {
+      const url = `${category}&readOnly=1&followUp=${followUp}`;
+      const state = parseMailboxState(url);
+      expect(state).toMatchObject({ category: "action_required", followUp, readStatus: "read" });
+      expect(serializeMailboxState(state)).toBe(url);
+      expect(serializeMailboxState({ ...state, followUp: "" })).toBe(`${category}&readOnly=1`);
+      expect(hasActiveMailboxFilters(parseMailboxState(`?followUp=${followUp}`))).toBe(true);
+    }
+    expect(serializeMailboxState(parseMailboxState("?followUp=done&followUp=pending"))).toBe(
+      "?followUp=done",
+    );
+    expect(hasActiveMailboxFilters(parseMailboxState("?followUp=invalid"))).toBe(false);
+  });
+
+  it("重置筛选时清除跟进等全部条件，保留收件视图和搜索词", () => {
+    const state = parseMailboxState(
+      "?view=all&range=1d&outcome=forward&q=alice&category=action_required&hasAttachments=1&hasKeyInfo=verificationCode&unreadOnly=1&followUp=pending",
+    );
+    const cleared = { ...state, ...EMPTY_MAILBOX_FILTERS };
+    expect(serializeMailboxState(cleared)).toBe("?view=all&q=alice");
+    expect(hasActiveMailboxFilters({ ...cleared, q: "" })).toBe(false);
   });
 
   it("解析与序列化发件箱（已发送 / 草稿箱）参数", () => {

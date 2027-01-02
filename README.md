@@ -28,7 +28,9 @@
 
 同一域名下的多个地址共用一个收件箱。Cloudflare Mail 自动分类来信，按设置向已验证的邮箱投递重点邮件的摘要或原文。网页工作台支持搜索邮件、查看附件、管理草稿和使用域名地址发信。
 
-可按分类、未读状态或是否含附件筛选邮件，也可查找含验证码、金额、截止日期或快递单号的邮件。需要批量操作时，点击「选择」即可勾选多封邮件。
+可按分类、阅读状态、跟进状态或附件筛选邮件，也可查找含验证码、金额、截止日期或快递单号的邮件。点击「选择」即可批量操作。
+
+「请求与提醒」类收件默认标为「待跟进」，已归档或已拦截的历史邮件除外。在列表或读信页可添加跟进、标为已完成、重新跟进或选「无需跟进」。阅读和归档都不会自动完成跟进。归档或拦截会取消「稍后处理」提醒。详见[收件状态与操作](./docs/inbox-state.md)。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./public/screenshots/dashboard-inbox-dark-zh.png">
@@ -37,7 +39,7 @@
 
 ### AI 速览与待办
 
-AI 速览按优先级汇总未读邮件，并将需要跟进的事项列为待办。从待办可打开原邮件，查看正文和附件。切换速览范围时，未完成的待办仍会保留。验证码邮件不生成待办。
+AI 速览按优先级汇总未读邮件，并将需要跟进的事项列为待办。从待办可打开原邮件，查看正文和附件。一项待办可关联多封邮件，单封邮件的跟进状态与待办分别管理。切换速览范围时，未完成的待办仍会保留。验证码邮件不生成待办。
 
 默认范围为最近 24 小时，每次最多汇总 50 封未读邮件。收到新邮件时自动更新，也可手动刷新。时间范围和数量上限可在系统设置中调整。
 
@@ -138,7 +140,9 @@ cp -n wrangler.jsonc wrangler.local.jsonc
 
 Multiple addresses on the same domain share one inbox. Cloudflare Mail sorts incoming messages and delivers summaries or originals of priority messages to a verified address. The web dashboard supports search, attachments, drafts, and sending mail from a domain address.
 
-Filter mail by category, unread status, or attachments. You can also find messages containing verification codes, amounts, deadlines, or tracking numbers. Choose **Select** to manage several messages at once.
+Filter mail by category, read status, follow-up status, or attachments. You can also find messages containing verification codes, amounts, deadlines, or tracking numbers. Choose **Select** to manage several messages at once.
+
+Messages in **Requests** start with a pending follow-up, except for archived or blocked mail. From the list or reader, you can add a follow-up, mark it done, reopen it, or remove it. Reading or archiving a message leaves its follow-up unchanged. Archiving or blocking cancels any snooze.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./public/screenshots/dashboard-inbox-dark-en.png">
@@ -147,7 +151,7 @@ Filter mail by category, unread status, or attachments. You can also find messag
 
 ### AI Glance and tasks
 
-AI Glance groups unread messages by priority and extracts tasks that require follow-up. Each task links to the original message. Open tasks remain visible when the time range changes. Verification emails do not generate tasks.
+AI Glance groups unread messages by priority and extracts tasks that require follow-up. Each task can link to several messages and is managed separately from individual follow-ups. Open tasks remain visible when the time range changes. Verification emails do not generate tasks.
 
 By default, AI Glance summarizes up to 50 unread messages from the last 24 hours. It updates as mail arrives and also supports manual refresh. Settings control the time range, message limit, and automatic updates.
 

@@ -8,19 +8,19 @@
 分级与合并规则：
 1. 邮件编号引用：messageIds 数组填写来自输入列表的纯整数编号（对应 `[#1]`、`[#2]` 中的数字，例如 `[1, 2]`），同一会话（thread 相同）或明显同一件事的多封邮件请合并，把多个编号放入同一个 messageIds。验证码必须单独归类，不得和其他邮件合并。
 2. 互斥原则：每封未读邮件在 importantItems、normalItems、lowPriorityGroups 三个分类中**最多只能出现一次**，绝不要把同一封邮件既放进「了解一下」又放进「可略过」。
-3. 需要跟进（importantItems）：仅包含真正需要长期或人工处理的重要事项——除 `category=verification` 之外的 `action=forward`、`category=action_required`、涉及报税/付款/续费/账单催缴/安全告警/需本人回复确认、或你会为其生成 `todos` 的邮件（**绝对不要把一次性登录验证码、临时登录代码、动态口令（`category=verification`）放进 importantItems，即使它的 action=forward**）。
+3. 重点摘要（importantItems）：仅包含真正需要长期或人工处理的重要事项——除 `category=verification` 之外的 `action=forward`、`category=action_required`、涉及报税/付款/续费/账单催缴/安全告警/需本人回复确认、或你会为其生成 `todos` 的邮件（**绝对不要把一次性登录验证码、临时登录代码、动态口令（`category=verification`）放进 importantItems，即使它的 action=forward**）。
    - urgency 只能取 "urgent"（紧急、当天或近期截止、安全告警、税务或扣款异常）、"action"（需要回复、付款或跟进）、"info"（重要但暂无需立即动作）。
-   - tag 用 2~6 字中文说明动作属性（如「待报税」「需付款」「需回复」「安全提醒」）。
+   - tag 用 2~6 字中文概括邮件主题（如「报税」「付款提醒」「回复请求」「安全提醒」）。不要推断用户是否已完成跟进，或把摘要数量写成待跟进邮件数。
 4. 了解一下（normalItems）：只需知悉、不需要用户回信或操作的服务通知、收款/消费收据、行程/酒店确认。
 5. 可略过的邮件（lowPriorityGroups）：促销推广、新闻周报、营销活动、批量订阅，以及一次性登录验证码/临时登录代码（`category=verification`，可用 label `"验证码"`）。按 category 归类合并，每类写一句概括即可。
-6. 待办清单（todos）：从「需要跟进」中提炼具体行动项（**严禁为验证码/一次性登录代码（`category=verification`）生成待办，也不要把“输入验证码登录”写成待办**）。
+6. 待办清单（todos）：从「重点摘要」中提炼具体行动项（**严禁为验证码/一次性登录代码（`category=verification`）生成待办，也不要把“输入验证码登录”写成待办**）。
    - title 必须以动词开头、简明具体，不要照抄原邮件标题。
    - priority 只能取 "high"（紧急/重要截止/安全/税务/重要人来信）或 "medium"（近期需要处理）。
    - fingerprint 为稳定小写短标识（如 "tax-filing-2026"）；若 <existing_todos> 已有同一件事，原样复用其 fp 避免重复。
 
 输出 JSON 结构必须严格符合（overview 不要以冒号、破折号等标点开头，summary 控制在 60 字以内）：
 {
-  "overview": "2到3句自然简洁的中文摘要，说清最近这段时间共有多少封未读、几件需要跟进、其余动态概况（不超过160字；使用「最近 24 小时」「最近 3 天」等自然时间）",
+  "overview": "2到3句自然简洁的中文摘要，说清最近这段时间共有多少封未读、几项重点内容、其余动态概况（不超过160字；使用「最近 24 小时」「最近 3 天」等自然时间）",
   "importantItems": [
     {
       "title": "简短事项标题（不超过30字）",

@@ -40,6 +40,7 @@ export interface MeResponse {
 
 export interface ApiErrorBody {
   error: string;
+  reason?: string;
 }
 
 export interface ReadonlySettings {

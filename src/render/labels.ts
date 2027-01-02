@@ -3,7 +3,7 @@ import type { Tone } from "./ui/tokens";
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   verification: "验证码",
-  action_required: "待处理",
+  action_required: "请求与提醒",
   personal: "个人",
   transaction: "交易",
   notification: "通知",

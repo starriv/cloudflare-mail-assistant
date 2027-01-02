@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useMailboxCounts, useMailboxMessages } from "@/api";
+import { mailboxClockOffset } from "@/api/hooks/use-snooze-expiry";
 import { AlertBannerCard } from "@/components/cards/alert-banner-card";
 import { Button } from "@/components/ui/button";
 import { Tile } from "@/components/ui/tile";
@@ -11,6 +12,7 @@ import { useMailAction } from "@/features/messages/use-mail-action";
 import { useMailSearch } from "@/features/messages/use-mail-search";
 import { useMailSelection } from "@/features/messages/use-mail-selection";
 import {
+  EMPTY_MAILBOX_FILTERS,
   hasActiveMailboxFilters,
   type MailboxFilters,
   type MailboxViewState,
@@ -18,6 +20,7 @@ import {
 import { useCopy } from "@/lib/use-copy";
 import { MessageFilters } from "./message-filters";
 import { MessageTable } from "./message-table";
+import { useFollowUp } from "./use-follow-up";
 
 export interface MessagesSectionProps {
   filters: MailboxFilters;
@@ -41,18 +44,12 @@ export function MessagesSection({
   const countsQuery = useMailboxCounts();
 
   const patch = useMailAction();
+  const { changeFollowUp, pendingFollowUpIds } = useFollowUp(filters.followUp);
 
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
   const filtered = hasActiveMailboxFilters(filters);
   const filterStart = useRef<HTMLDivElement>(null);
-  const onlySearch =
-    Boolean(filters.q) &&
-    !filters.range &&
-    !filters.outcome &&
-    !filters.category &&
-    !filters.hasAttachments &&
-    !filters.hasKeyInfo &&
-    !filters.readStatus;
+  const onlySearch = Boolean(filters.q) && !hasActiveMailboxFilters({ ...filters, q: "" });
 
   const selection = useMailSelection(items, JSON.stringify([search.pending, filters]));
 
@@ -110,11 +107,23 @@ export function MessagesSection({
               <p role="status" className="m-0 text-[14px] font-medium">
                 {onlySearch
                   ? t("messages.emptySearch")
-                  : filtered
-                    ? t("messages.emptyFiltered")
-                    : t(`mailbox.empty.${filters.view}`)}
+                  : filters.followUp === "pending"
+                    ? t("mailbox.followUp.empty")
+                    : filtered
+                      ? t("messages.emptyFiltered")
+                      : t(`mailbox.empty.${filters.view}`)}
               </p>
               <div className="flex flex-wrap justify-center gap-2">
+                {filters.followUp === "pending" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => onChange({ followUp: "done" })}
+                  >
+                    {t("mailbox.followUp.viewDone")}
+                  </Button>
+                )}
                 {filters.view !== "all" && (
                   <Button
                     type="button"
@@ -136,15 +145,7 @@ export function MessagesSection({
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                      onChange({
-                        q: "",
-                        range: "",
-                        outcome: "",
-                        category: "",
-                        hasKeyInfo: "",
-                        hasAttachments: false,
-                        readStatus: "",
-                      });
+                      onChange({ ...EMPTY_MAILBOX_FILTERS, q: "" });
                       filterStart.current?.querySelector("input")?.focus();
                     }}
                   >
@@ -156,11 +157,14 @@ export function MessagesSection({
           ) : (
             <MessageTable
               items={items}
+              now={Date.now() + mailboxClockOffset(countsQuery)}
               selectedId={selectedId}
               selection={selection.table}
               filters={filters}
               hasMore={Boolean(query.hasNextPage)}
               onToggleStar={handleToggleStar}
+              onFollowUp={changeFollowUp}
+              pendingFollowUpIds={pendingFollowUpIds}
               onCopyValue={handleCopyValue}
               onCategory={(category) => {
                 onChange({ category });

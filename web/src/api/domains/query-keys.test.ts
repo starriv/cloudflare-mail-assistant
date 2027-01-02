@@ -49,6 +49,31 @@ describe("queryOptions factories", () => {
   });
 });
 
+it("发送草稿携带已核对的完整收件人，重试请求体一致且旧调用仍为空请求体", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({}));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const reviewed = {
+      to: [{ name: "Alice", address: "alice@example.com" }],
+      cc: [{ address: "copy@example.com" }],
+      bcc: [],
+    };
+    await mailboxApi.sendDraft("saved", "attempt-1", reviewed);
+    await mailboxApi.sendDraft("saved", "attempt-1", reviewed);
+    await mailboxApi.sendDraft("legacy", "attempt-2");
+    const first = fetch.mock.calls[0]?.[1];
+    expect(first).toMatchObject({
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "attempt-1" },
+      body: JSON.stringify({ expectedRecipients: reviewed }),
+    });
+    expect(fetch.mock.calls[1]?.[1]?.body).toBe(first?.body);
+    expect(fetch.mock.calls[2]?.[1]?.body).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("规则试跑只请求最近 30 天内保留原文的 50 封邮件", async () => {
   const fetch = vi
     .fn<typeof globalThis.fetch>()

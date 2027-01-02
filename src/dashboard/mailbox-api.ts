@@ -1,3 +1,4 @@
+import { DRAFT_RECIPIENTS_CHANGED } from "../api/contract";
 import { ApiError } from "../api/http";
 import { readRawBodyBounded } from "../api/request-signing";
 import { dispatchAuthenticatedV1, type V1ApiDeps } from "../api/router";
@@ -56,7 +57,14 @@ export async function handleDashboardMailboxApi(
     if (err instanceof ApiError) {
       // Avoid 401/403 on business validation so dashboard client doesn't treat it as Access session expiry
       const status = err.status === 401 || err.status === 403 ? 422 : err.status;
-      return json<ApiErrorBody>({ error: err.message }, status);
+      const reason = (err.details as { reason?: unknown } | null)?.reason;
+      return json<ApiErrorBody>(
+        {
+          error: err.message,
+          ...(reason === DRAFT_RECIPIENTS_CHANGED ? { reason } : {}),
+        },
+        status,
+      );
     }
     deps.logger.error("dashboard_mailbox_api_failed", {
       method,

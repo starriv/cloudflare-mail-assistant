@@ -47,3 +47,15 @@ export function parseAddressList(raw: string) {
     invalid: invalid || quoted || tooMany || Boolean(raw.trim() && !valid.length),
   };
 }
+
+export function replyAddressHint(
+  source: { fromAddress: string; replyTo?: string | null } | null,
+  recipients: Record<"to" | "cc" | "bcc", string>,
+) {
+  const target = source?.replyTo?.toLowerCase();
+  if (!source || !target || target === source.fromAddress.toLowerCase()) return null;
+  const fields = (["to", "cc", "bcc"] as const).filter((field) =>
+    parseAddressList(recipients[field]).valid.some(({ address }) => address === target),
+  );
+  return fields.length ? { sender: source.fromAddress, target, fields } : null;
+}

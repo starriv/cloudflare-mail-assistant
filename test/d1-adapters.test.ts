@@ -13,6 +13,7 @@ function createSqliteD1(): D1Database {
   sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0003_maintenance.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0004_message_follow_up.sql", "utf8"));
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
     const stmt: Partial<D1PreparedStatement> & { __sql?: string } = {
@@ -80,6 +81,48 @@ function makeRecord(id: string, over: Partial<MessageRecord> = {}): MessageRecor
 }
 
 describe("D1 adapters (real SQLite)", () => {
+  it("归档和拦截永久取消提醒，恢复收件后可另设提醒，并独立保留跟进状态", async () => {
+    const db = createSqliteD1();
+    const store = new D1MessageStore(db);
+    const mailbox = new D1MailboxRepository(db);
+    const now = new Date("2026-12-01T08:00:00.000Z");
+    const snoozedUntil = "2026-12-02T08:00:00.000Z";
+    const task = { category: "action_required", snoozedUntil } as const;
+    await store.save(makeRecord("blocked", { ...task, action: "quarantine" }));
+    await store.save(makeRecord("archived", { ...task, archivedAt: now.toISOString() }));
+    await store.save(makeRecord("m", task));
+    for (const id of ["blocked", "archived"]) {
+      expect(await mailbox.get(id)).toMatchObject({ followUp: "none", snoozedUntil: null });
+    }
+    expect(await mailbox.patch("m", { action: "quarantine" }, now)).toMatchObject({
+      followUp: "pending",
+      snoozedUntil: null,
+    });
+    await expect(mailbox.patch("m", { snoozedUntil, isRead: true }, now)).rejects.toMatchObject({
+      status: 422,
+    });
+    expect(await mailbox.patch("m", { action: "forward" }, now)).toMatchObject({
+      isRead: false,
+      snoozedUntil: null,
+    });
+    await mailbox.patch("m", { snoozedUntil, followUp: "done" }, now);
+    await mailbox.batch(["m"], "archive", now);
+    expect(await mailbox.get("m")).toMatchObject({ followUp: "done", snoozedUntil: null });
+    await expect(mailbox.patch("m", { snoozedUntil, followUp: "none" }, now)).rejects.toMatchObject(
+      { status: 422 },
+    );
+    expect(await mailbox.patch("m", { archived: false, snoozedUntil }, now)).toMatchObject({
+      followUp: "done",
+      snoozedUntil,
+    });
+    await mailbox.patch("m", { archived: true }, now);
+    await mailbox.batch(["m"], "unarchive", now);
+    expect(await mailbox.get("m")).toMatchObject({ followUp: "done", snoozedUntil: null });
+    expect(parseV1MessageQuery(new URLSearchParams("followUp=bogus"))).not.toHaveProperty(
+      "followUp",
+    );
+  });
+
   it("统计概览按重点、普通收件、拦截分项计数，并汇总 AI 速览窗口未读数", async () => {
     const db = createSqliteD1();
     const store = new D1MessageStore(db);
@@ -368,6 +411,71 @@ describe("D1 adapters (real SQLite)", () => {
     const stats = await repo.stats(new Date("2026-11-29T00:00:00.000Z"), 480);
     expect(stats.total).toBe(1);
     expect(stats.byAction.inbox).toBe(1);
+  });
+});
+
+describe("0004 跟进状态迁移", () => {
+  it("只为仍在收件箱的行动类邮件开启跟进，清理冲突提醒并分配增量同步序号", () => {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
+    sqlite.exec(readFileSync("migrations/0003_maintenance.sql", "utf8"));
+    sqlite.exec(`
+      UPDATE sync_state SET seq = 20 WHERE k = 'messages';
+      INSERT INTO messages (id, received_at, from_address, to_address, subject, action, decision_source, decision_reason, category, direction, archived_at, deleted_at, snoozed_until, sync_seq)
+      VALUES ('active','t','a','b','1','forward','ai','','action_required','inbound',NULL,NULL,NULL,1),
+             ('later','t','a','b','2','inbox','ai','','action_required','inbound',NULL,NULL,'2027-01-01T00:00:00Z',2),
+             ('archived','t','a','b','3','forward','ai','','action_required','inbound','t',NULL,'2027-01-01T00:00:00Z',3),
+             ('blocked','t','a','b','4','quarantine','ai','','action_required','inbound',NULL,NULL,'2027-01-01T00:00:00Z',4),
+             ('sent','t','a','b','5','sent','user','','action_required','outbound',NULL,NULL,'2027-01-01T00:00:00Z',5),
+             ('deleted','t','a','b','6','forward','ai','','action_required','inbound',NULL,'t',NULL,6),
+             ('normal','t','a','b','7','inbox','ai','','personal','inbound',NULL,NULL,NULL,7);
+    `);
+    sqlite.exec(readFileSync("migrations/0004_message_follow_up.sql", "utf8"));
+    expect(
+      sqlite
+        .prepare("SELECT id, follow_up, snoozed_until, sync_seq FROM messages ORDER BY sync_seq")
+        .all(),
+    ).toEqual([
+      { id: "deleted", follow_up: "none", snoozed_until: null, sync_seq: 6 },
+      { id: "normal", follow_up: "none", snoozed_until: null, sync_seq: 7 },
+      { id: "active", follow_up: "pending", snoozed_until: null, sync_seq: 21 },
+      {
+        id: "later",
+        follow_up: "pending",
+        snoozed_until: "2027-01-01T00:00:00.000Z",
+        sync_seq: 22,
+      },
+      { id: "archived", follow_up: "none", snoozed_until: null, sync_seq: 23 },
+      { id: "blocked", follow_up: "none", snoozed_until: null, sync_seq: 24 },
+      { id: "sent", follow_up: "none", snoozed_until: null, sync_seq: 25 },
+    ]);
+    expect(sqlite.prepare("SELECT seq FROM sync_state WHERE k = 'messages'").get()?.seq).toBe(25);
+    // 旧版 Worker 在发布窗口和回滚时不会传 follow_up，但仍须得到相同的初始值。
+    sqlite.exec(`
+      INSERT INTO messages (id, received_at, from_address, to_address, subject, action, decision_source, decision_reason, category)
+      VALUES ('legacy-active','t','a','b','8','forward','ai','','action_required'),
+             ('legacy-quarantine','t','a','b','9','quarantine','ai','','action_required'),
+             ('legacy-normal','t','a','b','10','inbox','ai','','personal');
+      INSERT INTO messages (id, received_at, from_address, to_address, subject, action, decision_source, decision_reason, category, follow_up)
+      VALUES ('explicit-none','t','a','b','11','inbox','ai','','action_required','none');
+    `);
+    expect(
+      sqlite.prepare("SELECT id, follow_up FROM messages WHERE sync_seq = 0 ORDER BY id").all(),
+    ).toEqual([
+      { id: "explicit-none", follow_up: "none" },
+      { id: "legacy-active", follow_up: "pending" },
+      { id: "legacy-normal", follow_up: "none" },
+      { id: "legacy-quarantine", follow_up: "none" },
+    ]);
+    expect(() => sqlite.exec("UPDATE messages SET follow_up = NULL WHERE id = 'active'")).toThrow();
+    expect(() =>
+      sqlite.exec("UPDATE messages SET follow_up = 'pending' WHERE id = 'sent'"),
+    ).toThrow();
+    expect(() =>
+      sqlite.exec("UPDATE messages SET follow_up = 'invalid' WHERE id = 'active'"),
+    ).toThrow();
+    sqlite.close();
   });
 });
 

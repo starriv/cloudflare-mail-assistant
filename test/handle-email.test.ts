@@ -26,7 +26,7 @@ describe("handleEmail", () => {
     const mail = deps.mailer.sent[0];
     const to = Array.isArray(mail?.to) ? mail.to[0] : mail?.to;
     expect(to?.address).toBe("me@example.com");
-    expect(mail?.subject).toBe("[待处理] Your bill");
+    expect(mail?.subject).toBe("[请求与提醒] Your bill");
     expect(mail?.replyTo?.address).toBe("alice@example.com");
     expect(mail?.attachments?.[0]?.filename).toBe("original.eml");
     expect(deps.store.records.get(out.id)?.action).toBe("forward");

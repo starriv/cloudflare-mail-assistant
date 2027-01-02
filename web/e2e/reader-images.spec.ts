@@ -311,6 +311,116 @@ test("refocusing the inbox keeps the open message frame and its images intact", 
   );
   await refreshed;
   await expect(frame).toHaveAttribute("data-opened", "true");
-  expect(mail.requests("GET", /\/mailbox\/messages\/[^/]+$/)).toHaveLength(1);
+  await expect.poll(() => mail.requests("GET", /\/mailbox\/messages\/[^/]+$/).length).toBe(2);
+  expect(mail.requests("GET", /\/body\?/)).toHaveLength(1);
+  expect(requests()).toBe(before);
+});
+
+test("a remote block revokes images even if the user restores HTML while the check is in flight", async ({
+  page,
+  mail,
+}) => {
+  const requests = await interceptImages(page);
+  const pending = { ...original, followUp: "pending" };
+  const blocked = {
+    ...pending,
+    followUp: "done",
+    action: "quarantine",
+    syncSeq: pending.syncSeq + 1,
+  };
+  const check = responseGate();
+  let changed = false;
+  mail.tamper = async (path) => {
+    if (path === "/dashboard/api/mailbox/messages")
+      return Response.json({ items: [changed ? blocked : pending], nextCursor: null });
+    if (path === endpoint) {
+      if (changed) await check.wait;
+      return Response.json(changed ? blocked : pending);
+    }
+    if (path === `${endpoint}/body`) return changed ? body(false, "rule") : body(true, "ai");
+  };
+
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  await page.goto(`${mail.origin}${reader}&view=all`);
+  await expect.poll(requests).toBeGreaterThan(0);
+  const before = requests();
+  await page.getByRole("tab", { name: "Plain Text" }).click();
+  await expect(page.locator("iframe.mail-html")).toHaveCount(0);
+  changed = true;
+  try {
+    await page.clock.setFixedTime(now + 60_000);
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+    );
+    await expect(page.locator('[data-mailbox] [data-follow-up="done"]')).toHaveCount(1);
+    await page.getByRole("tab", { name: "Formatted" }).click();
+    await expect(page.getByText("Parsing archived message…")).toBeVisible();
+    await expect(page.locator("iframe.mail-html")).toHaveCount(0);
+  } finally {
+    check.release();
+  }
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.locator('[data-follow-up="done"]')).toBeVisible();
+  await expect(drawer.getByText(/Remote images are blocked for quarantined/)).toBeVisible();
+  await expect(page.frameLocator("iframe.mail-html").getByText("Invoice details")).toBeVisible();
+  expect(requests()).toBe(before);
+});
+
+test("losing a block response refreshes the priority list without an auto-read write", async ({
+  page,
+  mail,
+}) => {
+  let changed = false;
+  // Drop the response after the server applied the write, without triggering
+  // Chromium's automatic retries on a reset keep-alive socket.
+  await page.route(`${mail.origin}${endpoint}/feedback`, async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  mail.tamper = (path) => {
+    if (path === "/dashboard/api/mailbox/messages")
+      return Response.json({ items: changed ? [] : [original], nextCursor: null });
+    if (path === endpoint)
+      return Response.json(
+        changed ? { ...original, action: "quarantine", syncSeq: original.syncSeq + 1 } : original,
+      );
+    if (path === `${endpoint}/feedback`) {
+      changed = true;
+      return Response.json({ message: null, senderRule: null });
+    }
+    if (path === `${endpoint}/body`) return body(false, changed ? "rule" : "ai");
+  };
+  await page.goto(mail.origin + reader);
+  await expect(page.locator("[data-mail-subject]")).toHaveCount(1);
+  await blockMessage(page);
+  await expect(page.getByText(/Remote images are blocked for quarantined/)).toBeVisible();
+  await closeReader(page);
+  await expect(page.getByText("No priority messages", { exact: true })).toBeVisible();
+  expect(mail.requests("PATCH", /messages\//)).toHaveLength(0);
+  expect(mail.requests("POST", /\/feedback$/)).toHaveLength(1);
+});
+
+test("returning to HTML rechecks remote image permission without leaving the window", async ({
+  page,
+  mail,
+}) => {
+  const requests = await interceptImages(page);
+  let blocked = false;
+  mail.tamper = (path) => {
+    if (path === endpoint)
+      return Response.json(
+        blocked ? { ...original, action: "quarantine", syncSeq: original.syncSeq + 1 } : original,
+      );
+    if (path === `${endpoint}/body`) return blocked ? body(false, "rule") : body(true, "ai");
+  };
+  await page.goto(mail.origin + reader);
+  await expect.poll(requests).toBeGreaterThan(0);
+  const before = requests();
+  await page.getByRole("tab", { name: "Plain Text" }).click();
+  blocked = true;
+  await page.getByRole("tab", { name: "Formatted" }).click();
+  await expect(page.getByText(/Remote images are blocked for quarantined/)).toBeVisible();
+  await expect(page.frameLocator("iframe.mail-html").getByText("Invoice details")).toBeVisible();
   expect(requests()).toBe(before);
 });

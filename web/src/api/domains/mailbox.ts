@@ -1,5 +1,6 @@
 import type {
   BatchOp,
+  FollowUpStatus,
   KeyInfoField,
   MailboxCounts,
   MailboxView,
@@ -8,7 +9,9 @@ import type {
   V1MessageDetailDto,
   V1MessageSummaryDto,
 } from "@server/api/contract";
-import type { MessagesResponse, RangeKey } from "@server/dashboard/contract";
+import { DRAFT_RECIPIENTS_CHANGED, MAIL_BATCH_LIMIT } from "@server/api/contract";
+import type { ApiErrorBody, MessagesResponse, RangeKey } from "@server/dashboard/contract";
+import type { ExpectedFollowUps } from "@server/domain/message-state";
 import type {
   Action,
   Category,
@@ -19,17 +22,21 @@ import type {
 } from "@server/domain/types";
 import type { SenderRule } from "@server/policy/schema";
 import {
+  type InfiniteData,
   infiniteQueryOptions,
   mutationOptions,
   type QueryClient,
-  queryOptions,
   useInfiniteQuery,
   useIsMutating,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { isApiError } from "../core/errors";
 import { http } from "../core/http";
+import { refreshQueries } from "../core/refresh";
 import { glanceKeys } from "./glance-keys";
 import { policyKeys } from "./policy";
 import { statsKeys } from "./stats";
@@ -43,6 +50,7 @@ export interface MailboxListParams {
   category?: Category | "unclassified" | "";
   hasAttachments?: boolean;
   hasKeyInfo?: KeyInfoField | "";
+  followUp?: FollowUpStatus | "";
   readStatus?: "read" | "unread" | "";
 }
 
@@ -147,6 +155,12 @@ interface UpdateDraftInput {
   keepalive: boolean;
 }
 
+interface SendDraftInput {
+  draftId: string;
+  idempotencyKey: string;
+  expectedRecipients?: Pick<DraftRecord, "to" | "cc" | "bcc">;
+}
+
 export interface SendMailPayload {
   to: MailAddress[];
   cc?: MailAddress[];
@@ -170,6 +184,7 @@ export const mailboxApi = {
         outcome: filters.outcome || undefined,
         direction: filters.direction || undefined,
         q: filters.q || undefined,
+        followUp: filters.followUp || undefined,
         category: filters.category || undefined,
         hasAttachments: filters.hasAttachments ? "1" : undefined,
         hasKeyInfo: filters.hasKeyInfo || undefined,
@@ -212,20 +227,26 @@ export const mailboxApi = {
     patch: {
       isRead?: boolean;
       isStarred?: boolean;
+      followUp?: FollowUpStatus;
+      expectedFollowUp?: FollowUpStatus;
       archived?: boolean;
       snoozedUntil?: string | null;
       action?: Action;
     },
   ) => http.patch<V1MessageDetailDto>(`/mailbox/messages/${encodeURIComponent(id)}`, patch),
 
-  async batch(ids: string[], op: BatchOp) {
+  async batch(ids: string[], op: BatchOp, expectedFollowUpById?: ExpectedFollowUps) {
     // 搜索结果可跨页全选，接口每次最多接收 100 个 ID。
     const unique = [...new Set(ids)];
     let affected = 0;
-    for (let start = 0; start < unique.length; start += 100) {
+    for (let start = 0; start < unique.length; start += MAIL_BATCH_LIMIT) {
+      const chunk = unique.slice(start, start + MAIL_BATCH_LIMIT);
       const result = await http.post<{ affected: number }>("/mailbox/messages/batch", {
-        ids: unique.slice(start, start + 100),
+        ids: chunk,
         op,
+        expectedFollowUpById: expectedFollowUpById
+          ? Object.fromEntries(chunk.map((id) => [id, expectedFollowUpById[id]]))
+          : undefined,
       });
       affected += result.affected;
     }
@@ -253,10 +274,14 @@ export const mailboxApi = {
   polishDraft: ({ draftId, ...body }: AiPolishInput) =>
     http.post<AiPolishResponse>(`/mailbox/drafts/${encodeURIComponent(draftId)}/ai-polish`, body),
 
-  sendDraft: (draftId: string, idempotencyKey: string) =>
+  sendDraft: (
+    draftId: string,
+    idempotencyKey: string,
+    expectedRecipients?: SendDraftInput["expectedRecipients"],
+  ) =>
     http.post<{ message: V1MessageDetailDto }>(
       `/mailbox/drafts/${encodeURIComponent(draftId)}/send`,
-      undefined,
+      expectedRecipients ? { expectedRecipients } : undefined,
       { headers: { "Idempotency-Key": idempotencyKey } },
     ),
 
@@ -284,6 +309,7 @@ export const mailboxKeys = {
   ruleSamples: () => [...mailboxKeys.lists(), "rule-samples"] as const,
   details: () => [...mailboxKeys.all, "detail"] as const,
   detail: (id: string) => [...mailboxKeys.details(), id] as const,
+  patch: () => [...mailboxKeys.all, "patch"] as const,
   feedback: () => [...mailboxKeys.all, "feedback"] as const,
   bodies: () => [...mailboxKeys.all, "body"] as const,
   body: (id: string, remoteImages: BodyImageMode) =>
@@ -323,17 +349,66 @@ export function useRuleSamples(enabled: boolean) {
   });
 }
 
-export function useMailboxMessage(id: string) {
-  return useQuery({
-    ...queryOptions({
-      queryKey: mailboxKeys.detail(id),
-      queryFn: ({ signal }) => mailboxApi.detail(id, signal),
-    }),
-    enabled: id !== "",
-    // Match the body query. Refocusing the inbox should not recreate the
-    // reader iframe and contact external image hosts a second time.
-    refetchOnWindowFocus: false,
+export function messageGone(error: unknown) {
+  return isApiError(error) && (error.status === 404 || error.status === 410);
+}
+
+// A cached list can still be fresh for 30 seconds when the reader discovers
+// a change on another device. This also covers opening an item for the first time.
+function hasOlderRow(client: QueryClient, id: string, seq: number) {
+  const lists = client.getQueriesData<InfiniteData<MailboxMessagesResponse> | MessagesResponse>({
+    queryKey: mailboxKeys.lists(),
+    predicate: (q) => !q.state.isInvalidated,
   });
+  return lists.some(
+    ([, list]) =>
+      list &&
+      "pages" in list &&
+      list.pages.some((page) => page.items.some((row) => row.id === id && row.syncSeq < seq)),
+  );
+}
+
+export function useMailboxMessage(id: string) {
+  const query = useQuery({
+    queryKey: mailboxKeys.detail(id),
+    queryFn: async ({ signal, client, queryKey }) => {
+      const previous = client.getQueryData<V1MessageDetailDto>(queryKey);
+      try {
+        const current = await mailboxApi.detail(id, signal);
+        if (previous && previous.syncSeq > current.syncSeq) return previous;
+        if (
+          !signal.aborted &&
+          ((previous && previous.syncSeq < current.syncSeq) ||
+            hasOlderRow(client, id, current.syncSeq))
+        ) {
+          void invalidateMailboxState(client);
+        }
+        return current;
+      } catch (error) {
+        if (!signal.aborted && messageGone(error)) {
+          client.removeQueries({ queryKey: [...mailboxKeys.bodies(), id] });
+          if (previous || hasOlderRow(client, id, Infinity)) void invalidateMailboxState(client);
+        }
+        throw error;
+      }
+    },
+    enabled: id !== "",
+    // Recheck classification on every open, reconnect and return to the app.
+    // An unchanged HTML frame stays mounted while the metadata is checked.
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  // Two windows can remain visible side by side, without a visibilitychange.
+  const { refetch } = query;
+  useEffect(() => {
+    if (!id) return;
+    const verify = () => {
+      if (!document.hidden && navigator.onLine) void refetch({ cancelRefetch: false });
+    };
+    window.addEventListener("focus", verify);
+    return () => window.removeEventListener("focus", verify);
+  }, [id, refetch]);
+  return query;
 }
 
 export function useMessageBody(id: string, remoteImages: BodyImageMode, enabled = true) {
@@ -367,42 +442,69 @@ export function useThread(threadId: string, enabled = true) {
 }
 
 function invalidateMailboxState(client: QueryClient) {
-  const lists = client.invalidateQueries({ queryKey: mailboxKeys.lists() });
-  void client.invalidateQueries({ queryKey: mailboxKeys.counts() });
-  void client.invalidateQueries({ queryKey: mailboxKeys.threads() });
-  void client.invalidateQueries({ queryKey: statsKeys.all });
-  return Promise.all([lists, client.invalidateQueries({ queryKey: glanceKeys.all })]);
+  const lists = refreshQueries(client, mailboxKeys.lists());
+  void refreshQueries(client, mailboxKeys.counts());
+  void refreshQueries(client, mailboxKeys.threads());
+  void refreshQueries(client, statsKeys.all);
+  return Promise.all([lists, refreshQueries(client, glanceKeys.all)]);
 }
 
 function storeMessageDetail(client: QueryClient, updated: V1MessageDetailDto) {
-  // A delayed read or auto-mark-as-read response must not undo a newer block.
   const queryKey = mailboxKeys.detail(updated.id);
-  const previous = client.getQueryData<V1MessageDetailDto>(queryKey);
-  if (previous && previous.syncSeq > updated.syncSeq) return;
-  void client.cancelQueries({ queryKey });
+  const state = client.getQueryState<V1MessageDetailDto>(queryKey);
+  if (messageGone(state?.error) || (state?.data && state.data.syncSeq > updated.syncSeq)) return;
+  // A delayed PATCH cannot establish that a previously invalidated body is safe.
+  // Restart the check after the write, even when the first GET hasn't finished.
+  if (state && (state.isInvalidated || state.status === "error" || state.fetchStatus !== "idle")) {
+    return refreshQueries(client, queryKey);
+  }
   client.setQueryData(queryKey, updated);
+}
+
+type PatchInput = { id: string; patch: Parameters<typeof mailboxApi.patch>[1] };
+
+// Keep the row and the reader in sync even when several messages are updated at once.
+export function usePendingFollowUps() {
+  const ids = useMutationState({
+    filters: { mutationKey: mailboxKeys.patch(), status: "pending" },
+    select: (mutation) => {
+      const { id, patch } = mutation.state.variables as PatchInput;
+      return patch.followUp ? id : undefined;
+    },
+  });
+  return new Set(ids.filter((id) => id !== undefined));
 }
 
 export function usePatchMessage(onError?: (error: Error) => void) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Parameters<typeof mailboxApi.patch>[1] }) =>
-      mailboxApi.patch(id, patch),
-    onError,
-    onSuccess: (updated) => {
-      // An older PATCH must not cancel a required recheck or make a failed
-      // recheck look successful. In either case the previous data is invalid.
-      if (!client.getQueryState(mailboxKeys.detail(updated.id))?.isInvalidated) {
-        storeMessageDetail(client, updated);
-      }
-      invalidateMailboxState(client);
+    mutationKey: mailboxKeys.patch(),
+    mutationFn: ({ id, patch }: PatchInput) => mailboxApi.patch(id, patch),
+    onError: (error, { id }) => {
+      onError?.(error);
+      return Promise.all([
+        refreshQueries(client, mailboxKeys.detail(id)),
+        invalidateMailboxState(client),
+      ]);
+    },
+    onSuccess: (updated, { patch }) => {
+      const detail = storeMessageDetail(client, updated);
+      const refresh = invalidateMailboxState(client);
+      if (patch.followUp) return Promise.all([detail, refresh]);
     },
   });
 }
 
+interface BatchInput {
+  ids: string[];
+  op: BatchOp;
+  expectedFollowUpById?: ExpectedFollowUps;
+}
+
 export function batchMessageOptions(client: QueryClient) {
   return mutationOptions({
-    mutationFn: ({ ids, op }: { ids: string[]; op: BatchOp }) => mailboxApi.batch(ids, op),
+    mutationFn: ({ ids, op, expectedFollowUpById }: BatchInput) =>
+      mailboxApi.batch(ids, op, expectedFollowUpById),
     onSettled: (_res, _error, { ids, op }) => {
       if (op === "delete") {
         void client.invalidateQueries({ queryKey: policyKeys.rules() });
@@ -411,7 +513,7 @@ export function batchMessageOptions(client: QueryClient) {
           client.removeQueries({ queryKey: [...mailboxKeys.bodies(), id] });
         }
       } else {
-        void client.invalidateQueries({ queryKey: mailboxKeys.details() });
+        void refreshQueries(client, mailboxKeys.details());
       }
       return invalidateMailboxState(client);
     },
@@ -427,21 +529,17 @@ export function useMessageFeedback() {
   return useMutation({
     mutationKey: mailboxKeys.feedback(),
     mutationFn: (input: FeedbackInput) => mailboxApi.feedback(input),
-    onSuccess: (res) => {
-      if (res.message) {
-        storeMessageDetail(client, res.message);
+    onSettled: (result, _error, input) => {
+      // A lost response says nothing about whether the message or sender rule
+      // changed. Keep a pending block in force until its classification is known.
+      const detail = result?.message
+        ? storeMessageDetail(client, result.message)
+        : refreshQueries(client, mailboxKeys.detail(input.id));
+      void invalidateMailboxState(client);
+      if (result?.senderRule || input.createSenderRule) {
+        void refreshQueries(client, policyKeys.rules());
       }
-      invalidateMailboxState(client);
-      if (res.senderRule) {
-        void client.invalidateQueries({ queryKey: policyKeys.rules() });
-      }
-    },
-    onSettled: async (result, _error, input) => {
-      // The write may have succeeded even if its response was lost. Keep the
-      // block pending until the reader has checked the current classification.
-      if (input.action === "quarantine" && !result?.message) {
-        await client.invalidateQueries({ queryKey: mailboxKeys.detail(input.id) });
-      }
+      return detail;
     },
   });
 }
@@ -509,16 +607,28 @@ export function useAiPolishDraft() {
   });
 }
 
+function draftRecipientsChanged(error: unknown) {
+  return (
+    isApiError(error) &&
+    error.status === 409 &&
+    (error.body as ApiErrorBody | null)?.reason === DRAFT_RECIPIENTS_CHANGED
+  );
+}
+
 export function useSendDraft() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ draftId, idempotencyKey }: { draftId: string; idempotencyKey: string }) =>
-      mailboxApi.sendDraft(draftId, idempotencyKey),
+  const mutation = useMutation({
+    mutationFn: ({ draftId, idempotencyKey, expectedRecipients }: SendDraftInput) =>
+      mailboxApi.sendDraft(draftId, idempotencyKey, expectedRecipients),
+    onError: (error) => {
+      if (draftRecipientsChanged(error)) return refreshQueries(client, mailboxKeys.drafts());
+    },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: mailboxKeys.drafts() });
       invalidateMailboxState(client);
     },
   });
+  return { ...mutation, recipientsChanged: draftRecipientsChanged(mutation.error) };
 }
 
 export function useSendMail() {

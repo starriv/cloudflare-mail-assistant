@@ -48,6 +48,7 @@ function createSqliteD1(): D1Database {
   sqlite.exec(readFileSync("migrations/0001_init.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0002_remove_digest_and_add_ai_glance.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0003_maintenance.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0004_message_follow_up.sql", "utf8"));
 
   const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => {
     const stmt: Partial<D1PreparedStatement> & { __sql?: string } = {
@@ -536,6 +537,228 @@ describe("External App API (/api/v1) & Architecture Hardening", () => {
     expect(failBody.error?.details?.reason).toBe("SIGNATURE_CHECK_UNAVAILABLE");
   });
 
+  it("跟进可完成、重新开启和清除，切换邮箱或阅读状态不改跟进与原始分类", async () => {
+    const { store, createSignedClient, dashReq } = makeHarness();
+    const { call } = await createSignedClient();
+    const id = "aaaaaaaa-1111-4111-8111-111111111111";
+    const path = `/api/v1/messages/${id}`;
+    await store.save(makeMsg(id, { category: "action_required" }));
+    const patch = (body: unknown) =>
+      call(path, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const list = async (status: string) =>
+      (await call(`/api/v1/messages?view=all&followUp=${status}`))?.json();
+    const original = (await (await call(path))?.json()) as MessageRecord;
+    expect(original).toMatchObject({ followUp: "pending", category: "action_required" });
+    expect(await list("pending")).toMatchObject({ items: [{ id, followUp: "pending" }] });
+    expect((await patch({ followUp: "closed" }))?.status).toBe(422);
+    expect((await patch({ followUp: null }))?.status).toBe(422);
+    expect((await patch({ expectedFollowUp: "pending", isRead: true }))?.status).toBe(422);
+    expect((await patch({ expectedFollowUp: "invalid", followUp: "done" }))?.status).toBe(422);
+    expect(
+      await (await patch({ expectedFollowUp: "pending", followUp: "done" }))?.json(),
+    ).toMatchObject({
+      followUp: "done",
+      isRead: false,
+      action: "forward",
+      category: "action_required",
+    });
+    const conflict = await patch({ expectedFollowUp: "pending", followUp: "none", isRead: true });
+    expect(conflict?.status).toBe(409);
+    expect(await conflict?.json()).toMatchObject({ error: { code: "CONFLICT" } });
+    expect(await list("pending")).toMatchObject({ items: [] });
+    expect(await list("done")).toMatchObject({ items: [{ id, followUp: "done" }] });
+    const sync = (await (
+      await call(`/api/v1/messages/sync?afterSeq=${original.syncSeq}`)
+    )?.json()) as {
+      updated: MessageRecord[];
+      latestSeq: number;
+    };
+    expect(sync.latestSeq).toBeGreaterThan(original.syncSeq ?? 0);
+    expect(sync.updated).toMatchObject([{ id, followUp: "done", isRead: false }]);
+    expect(
+      await (await patch({ archived: true, isRead: true, isStarred: true }))?.json(),
+    ).toMatchObject({
+      followUp: "done",
+      archivedAt: expect.any(String),
+    });
+    expect(await (await patch({ followUp: "pending" }))?.json()).toMatchObject({
+      followUp: "pending",
+      archivedAt: expect.any(String),
+      isRead: true,
+      isStarred: true,
+    });
+    expect(await (await patch({ archived: false, action: "inbox" }))?.json()).toMatchObject({
+      followUp: "pending",
+      archivedAt: null,
+      action: "inbox",
+    });
+    await patch({ followUp: "none" });
+    // 看板中旧的「撤销重新开启」不能覆盖另一端刚清除的标记。
+    const undo = await dashReq(`/dashboard/api/mailbox/messages/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedFollowUp: "pending", followUp: "done" }),
+    });
+    expect(undo?.status).toBe(409);
+    expect(await list("none")).toMatchObject({
+      items: [{ id, followUp: "none", category: "action_required" }],
+    });
+    expect(await (await call(`/api/v1/threads/${id}@example.com`))?.json()).toMatchObject({
+      items: [{ id, followUp: "none" }],
+    });
+  });
+
+  it("普通邮件支持批量跟进，出站拒绝单封修改并跳过批量跟进", async () => {
+    const { store, createSignedClient } = makeHarness();
+    const { call } = await createSignedClient();
+    const id = "aaaaaaaa-1111-4111-8111-111111111111";
+    const sent = "bbbbbbbb-2222-4222-8222-222222222222";
+    await store.save(makeMsg(id));
+    await store.save(
+      makeMsg(sent, { direction: "outbound", action: "sent", category: "action_required" }),
+    );
+    const headers = { "Content-Type": "application/json" };
+    for (const body of [
+      { followUp: "pending" },
+      { snoozedUntil: "2026-12-02T10:00:00Z" },
+      { action: "inbox" },
+    ]) {
+      const res = await call(`/api/v1/messages/${sent}`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ ...body, isStarred: true }),
+      });
+      expect(res?.status).toBe(422);
+    }
+    for (const [op, followUp, affected, expected] of [
+      ["complete_follow_up", "none", 0],
+      ["reopen_follow_up", "none", 0],
+      ["follow_up", "pending", 1],
+      ["follow_up", "pending", 0],
+      ["complete_follow_up", "done", 1],
+      ["follow_up", "done", 0],
+      ["reopen_follow_up", "pending", 1],
+      ["clear_follow_up", "none", 1, "pending"],
+      ["clear_follow_up", "none", 0, "pending"],
+      ["follow_up", "pending", 1],
+      ["complete_follow_up", "done", 1],
+      ["clear_follow_up", "none", 1, "done"],
+    ]) {
+      const result = await call("/api/v1/messages/batch", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          ids: [sent, id, id],
+          op,
+          expectedFollowUpById: expected ? { [id]: expected, [sent]: expected } : undefined,
+        }),
+      });
+      expect(await result?.json()).toEqual({ affected });
+      const list = await call(`/api/v1/messages?view=all&followUp=${followUp}`);
+      expect(await list?.json()).toMatchObject({ items: [{ id, followUp, category: "personal" }] });
+    }
+    expect(await (await call(`/api/v1/messages/${sent}`))?.json()).toMatchObject({
+      action: "sent",
+      followUp: "none",
+      isStarred: false,
+      snoozedUntil: null,
+    });
+  });
+
+  it("混选清除跟进时逐封比对原状态，保留另一端刚完成或重新跟进的邮件", async () => {
+    const { store, createSignedClient, deps } = makeHarness();
+    const { call } = await createSignedClient();
+    const ids = ["aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"];
+    const expected = {
+      aaaaaaaa: "pending",
+      bbbbbbbb: "done",
+      cccccccc: "pending",
+      dddddddd: "done",
+    } as const;
+    for (const [id, followUp] of Object.entries(expected))
+      await store.save(makeMsg(id, { followUp }));
+    const clear = (expectedFollowUpById?: Record<string, string>) =>
+      call("/api/v1/messages/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, op: "clear_follow_up", expectedFollowUpById }),
+      });
+    for (const invalid of [
+      undefined,
+      { aaaaaaaa: "pending" },
+      { ...expected, bbbbbbbb: "none" },
+      { ...expected, eeeeeeee: "done" },
+    ]) {
+      expect((await clear(invalid))?.status).toBe(422);
+    }
+    await deps.mailbox.patch("aaaaaaaa", { followUp: "done" }, deps.now());
+    await deps.mailbox.patch("bbbbbbbb", { followUp: "pending" }, deps.now());
+    const before = await deps.mailbox.sync(0);
+    expect(await (await clear(expected))?.json()).toEqual({ affected: 2 });
+    const after = await deps.mailbox.sync(before.latestSeq);
+    expect(after.updated.map(({ id }) => id)).toEqual(["cccccccc", "dddddddd"]);
+    const live = await Promise.all(ids.map((id) => deps.mailbox.get(id)));
+    expect(live.map((m) => m?.followUp)).toEqual(["done", "pending", "none", "none"]);
+    expect(await (await clear(expected))?.json()).toEqual({ affected: 0 });
+  });
+
+  it("无效提醒整次拒绝，截止时列表、详情、同步和计数一致", async () => {
+    const { store, createSignedClient, setNow } = makeHarness();
+    const { call } = await createSignedClient();
+    const id = "aaaaaaaa-1111-4111-8111-111111111111";
+    const path = `/api/v1/messages/${id}`;
+    await store.save(makeMsg(id, { category: "action_required" }));
+    const snoozedUntil = "2026-12-01T12:00:00Z";
+    const patch = (body: unknown) =>
+      call(path, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    for (const body of [
+      { snoozedUntil: "2026-12-01T10:00:00Z" },
+      { snoozedUntil: "2026-12-01T09:59:59Z" },
+      { archived: true, snoozedUntil },
+      { action: "quarantine", snoozedUntil },
+    ]) {
+      expect((await patch({ ...body, followUp: "done" }))?.status).toBe(422);
+    }
+    expect(await (await patch({ snoozedUntil }))?.json()).toMatchObject({
+      snoozedUntil: "2026-12-01T12:00:00.000Z",
+      followUp: "pending",
+    });
+    expect(await (await call("/api/v1/counts"))?.json()).toMatchObject({
+      generatedAt: "2026-12-01T10:00:00.000Z",
+      snoozedCount: 1,
+      nextSnoozedUntil: "2026-12-01T12:00:00.000Z",
+      totalUnread: 0,
+    });
+    setNow(snoozedUntil);
+    expect(await (await call("/api/v1/counts"))?.json()).toMatchObject({
+      generatedAt: "2026-12-01T12:00:00.000Z",
+      snoozedCount: 0,
+      nextSnoozedUntil: null,
+      totalUnread: 1,
+    });
+    expect(await (await call(path))?.json()).toMatchObject({
+      snoozedUntil: null,
+      followUp: "pending",
+    });
+    expect(await (await call("/api/v1/messages?view=focus"))?.json()).toMatchObject({
+      items: [{ id, snoozedUntil: null }],
+    });
+    expect(await (await call("/api/v1/messages?view=snoozed"))?.json()).toMatchObject({
+      items: [],
+    });
+    expect(await (await call("/api/v1/messages/sync"))?.json()).toMatchObject({
+      updated: [{ id, snoozedUntil: null }],
+    });
+  });
+
   it("支持单调 sync_seq 零漏信同步、看板/App 统一软删除墓碑、Snooze 视图与 HTML 净化防追踪", async () => {
     const { store, r2, dashReq, createSignedClient, setNow } = makeHarness();
     const app = await createSignedClient();
@@ -841,6 +1064,59 @@ describe("External App API (/api/v1) & Architecture Hardening", () => {
     });
     expect(aiRes?.status).toBe(201);
     expect((deps.ai as FakeAiAssistant).lastInput?.instruction).toBe("收到，周三见");
+  });
+
+  it("草稿发送校验每组收件人，冲突不投递且不消费幂等键，成功后可重放", async () => {
+    const { deps, mailer, dashReq, createSignedClient } = makeHarness();
+    const app = await createSignedClient();
+    const to = [{ address: "ALICE@example.com", name: "Alice" }];
+    const cc = [{ address: "copy@example.com" }];
+    const bcc = [{ address: "hidden@example.com" }];
+    const draft = await deps.drafts.create({ subject: "Review", to, cc }, deps.now());
+    const path = `/drafts/${draft.id}/send`;
+    const send = (expectedRecipients: unknown) => ({
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "same-attempt" },
+      body: JSON.stringify({ expectedRecipients }),
+    });
+    await deps.drafts.update(draft.id, { bcc }, deps.now());
+    const conflict = await dashReq(`/dashboard/api/mailbox${path}`, send({ to, cc, bcc: [] }));
+    expect(conflict?.status).toBe(409);
+    expect(await conflict?.json()).toEqual({
+      error: expect.stringContaining("重新打开草稿"),
+      reason: "DRAFT_RECIPIENTS_CHANGED",
+    });
+    const api = `/api/v1${path}`;
+    for (const expected of [
+      { to: [{ address: "bob@example.com" }], cc, bcc },
+      { to, cc: [], bcc },
+      { to, cc: bcc, bcc: cc },
+      { to, cc, bcc: [...bcc, ...bcc] },
+    ]) {
+      const denied = await app.call(api, send(expected));
+      expect(denied?.status).toBe(409);
+      expect(await denied?.json()).toMatchObject({
+        error: { code: "CONFLICT", details: { reason: "DRAFT_RECIPIENTS_CHANGED" } },
+      });
+    }
+    expect((await app.call(api, send({ to, cc })))?.status).toBe(422);
+    expect((await app.call(api, send({ to, cc, bcc: [{ address: "broken" }] })))?.status).toBe(422);
+    expect(mailer.sent).toHaveLength(0);
+    expect(await deps.drafts.get(draft.id)).toMatchObject({ to, cc, bcc });
+
+    const reviewed = send({
+      to: [{ address: "alice@example.com" }],
+      cc: [{ address: "COPY@EXAMPLE.COM" }],
+      bcc,
+    });
+    expect((await app.call(api, reviewed))?.status).toBe(201);
+    expect(await deps.drafts.get(draft.id)).toBeNull();
+    const replay = await app.call(api, reviewed);
+    expect(replay?.status).toBe(201);
+    expect(replay?.headers.get("X-Idempotency-Replayed")).toBe("true");
+    expect((await app.call(api, send({ to, cc, bcc: [] })))?.status).toBe(422);
+    expect(mailer.sent).toHaveLength(1);
+    expect(mailer.sent[0]).toMatchObject({ to, cc, bcc });
   });
 
   it("Web 看板 /dashboard/api/mailbox 子路由复用全部 AI 邮箱能力并剔除通配 CORS", async () => {

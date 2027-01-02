@@ -174,4 +174,25 @@ describe("速览和待办同步", () => {
       { ids: ["100"], op: "archive" },
     ]);
   });
+  it("跨页清除跟进时只发送当前分批内的 ID 和对应原状态", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ affected: 99 }))
+      .mockResolvedValueOnce(Response.json({ affected: 1 }));
+    vi.stubGlobal("fetch", fetch);
+    const ids = Array.from({ length: 101 }, (_, i) => String(i));
+    const expected = Object.fromEntries(ids.map((id) => [id, "pending" as const]));
+    const result = await mailboxApi.batch([...ids, "50"], "clear_follow_up", {
+      ...expected,
+      "100": "done",
+    });
+    expect(result).toEqual({ affected: 100 });
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(Object.keys(bodies[0].expectedFollowUpById)).toEqual(ids.slice(0, 100));
+    expect(bodies[1]).toEqual({
+      ids: ["100"],
+      op: "clear_follow_up",
+      expectedFollowUpById: { "100": "done" },
+    });
+  });
 });

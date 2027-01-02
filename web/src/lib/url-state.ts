@@ -1,5 +1,11 @@
-import type { InboundMailboxView, KeyInfoField, OutboundMailboxView } from "@server/api/contract";
+import type {
+  FollowUpStatus,
+  InboundMailboxView,
+  KeyInfoField,
+  OutboundMailboxView,
+} from "@server/api/contract";
 import {
+  FOLLOW_UP_STATUSES,
   INBOUND_MAILBOX_VIEWS,
   KEY_INFO_FIELDS,
   OUTBOUND_MAILBOX_VIEWS,
@@ -296,10 +302,21 @@ export interface MailboxViewState {
   hasAttachments: boolean;
   hasKeyInfo: KeyInfoField | "";
   readStatus: "unread" | "read" | "";
+  followUp: FollowUpStatus | "";
   id: string;
 }
 
 export type MailboxFilters = Omit<MailboxViewState, "id">;
+
+export const EMPTY_MAILBOX_FILTERS = {
+  range: "",
+  outcome: "",
+  category: "",
+  hasAttachments: false,
+  hasKeyInfo: "",
+  readStatus: "",
+  followUp: "",
+} as const satisfies Omit<MailboxFilters, "view" | "q">;
 
 export function parseMailboxState(search: string): MailboxViewState {
   const p = new URLSearchParams(search);
@@ -323,6 +340,7 @@ export function parseMailboxState(search: string): MailboxViewState {
     hasAttachments: p.get("hasAttachments") === "1",
     hasKeyInfo: oneOf(KEY_INFO_FIELDS, p.get("hasKeyInfo")),
     readStatus: p.get("unreadOnly") === "1" ? "unread" : p.get("readOnly") === "1" ? "read" : "",
+    followUp: oneOf(FOLLOW_UP_STATUSES, p.get("followUp")),
     id: p.get("id") ?? "",
   };
 }
@@ -338,6 +356,7 @@ export function serializeMailboxState(s: MailboxViewState): string {
   if (s.hasKeyInfo) p.set("hasKeyInfo", s.hasKeyInfo);
   if (s.readStatus === "unread") p.set("unreadOnly", "1");
   if (s.readStatus === "read") p.set("readOnly", "1");
+  if (s.followUp) p.set("followUp", s.followUp);
   if (s.id) p.set("id", s.id);
   const qs = p.toString();
   return qs ? `?${qs}` : "";
@@ -345,7 +364,14 @@ export function serializeMailboxState(s: MailboxViewState): string {
 
 export function hasActiveMailboxFilters(f: MailboxFilters): boolean {
   return Boolean(
-    f.range || f.outcome || f.q || f.category || f.hasAttachments || f.hasKeyInfo || f.readStatus,
+    f.range ||
+      f.outcome ||
+      f.q ||
+      f.category ||
+      f.hasAttachments ||
+      f.hasKeyInfo ||
+      f.readStatus ||
+      f.followUp,
   );
 }
 

@@ -1,4 +1,10 @@
-import { ArrowRight, EnvelopeSimple, EnvelopeSimpleOpen, Flag, Tray } from "@phosphor-icons/react";
+import {
+  ArrowRight,
+  EnvelopeSimple,
+  EnvelopeSimpleOpen,
+  Sparkle,
+  Tray,
+} from "@phosphor-icons/react";
 import type { StatsResponse } from "@server/dashboard/contract";
 import { cn } from "cn";
 import { useId } from "react";
@@ -29,7 +35,7 @@ export function StatTiles({ stats }: { stats: StatsResponse | undefined }) {
     },
     {
       label: t("overview.kpi.forward"),
-      icon: Flag,
+      icon: Sparkle,
       count: stats?.byAction.forward,
       filter: { outcome: "forward" },
     },

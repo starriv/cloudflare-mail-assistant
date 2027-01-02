@@ -7,9 +7,11 @@ import {
   softDeleteMessages,
 } from "../adapters/d1-store";
 import { encodeCursor, type RangeKey, rangeStart } from "../dashboard/query";
+import { type ExpectedFollowUps, FOLLOW_UP_TRANSITIONS } from "../domain/message-state";
 import type {
   Action,
   Category,
+  FollowUpStatus,
   Importance,
   MessageDirection,
   MessageRecord,
@@ -23,6 +25,7 @@ import {
   type MailboxCounts,
   type MailboxView,
 } from "./contract";
+import { ApiError } from "./http";
 
 export {
   BATCH_OPS,
@@ -39,6 +42,7 @@ export interface V1MessageQuery {
   range?: RangeKey;
   outcome?: Action;
   direction?: MessageDirection;
+  followUp?: FollowUpStatus;
   category?: Category | "unclassified";
   hasAttachments?: boolean;
   importance?: Importance;
@@ -59,6 +63,8 @@ export interface V1MessagePage {
 export interface MessagePatch {
   isRead?: boolean;
   isStarred?: boolean;
+  followUp?: FollowUpStatus;
+  expectedFollowUp?: FollowUpStatus;
   archived?: boolean;
   snoozedUntil?: string | null;
   action?: Action;
@@ -87,11 +93,17 @@ export interface MailboxRepository {
   getThread(threadId: string): Promise<MessageRecord[]>;
   sync(afterSeq: number, cursor?: { seq: number; id: string }, limit?: number): Promise<SyncPage>;
   patch(id: string, patch: MessagePatch, now: Date): Promise<MessageRecord | null>;
-  batch(ids: string[], op: BatchOp, now: Date): Promise<BatchResult>;
+  batch(
+    ids: string[],
+    op: BatchOp,
+    now: Date,
+    expectedFollowUpById?: ExpectedFollowUps,
+  ): Promise<BatchResult>;
   counts(now: Date): Promise<MailboxCounts>;
 }
 
 const CHUNK = 90;
+const GET_MESSAGE_SQL = "SELECT * FROM messages WHERE id = ? AND deleted_at IS NULL";
 
 export class D1MailboxRepository implements MailboxRepository {
   constructor(private readonly db: D1Database) {}
@@ -124,7 +136,12 @@ export class D1MailboxRepository implements MailboxRepository {
         where.push("direction = 'inbound'", "action = 'quarantine'", "archived_at IS NULL");
         break;
       case "snoozed":
-        where.push("archived_at IS NULL", "snoozed_until IS NOT NULL", "snoozed_until > ?");
+        where.push(
+          "direction = 'inbound'",
+          "action IN ('forward', 'inbox')",
+          "archived_at IS NULL",
+          "snoozed_until > ?",
+        );
         binds.push(nowIso);
         break;
       case "sent":
@@ -151,6 +168,10 @@ export class D1MailboxRepository implements MailboxRepository {
     if (query.direction) {
       where.push("direction = ?");
       binds.push(query.direction);
+    }
+    if (query.followUp) {
+      where.push("direction = 'inbound'", "follow_up = ?");
+      binds.push(query.followUp);
     }
     if (query.hasAttachments) where.push("has_attachments = 1");
     if (query.category === "unclassified") {
@@ -205,10 +226,7 @@ export class D1MailboxRepository implements MailboxRepository {
   }
 
   async get(id: string): Promise<MessageRecord | null> {
-    const row = await this.db
-      .prepare("SELECT * FROM messages WHERE id = ? AND deleted_at IS NULL")
-      .bind(id)
-      .first<Row>();
+    const row = await this.db.prepare(GET_MESSAGE_SQL).bind(id).first<Row>();
     return row ? fromRow(row) : null;
   }
 
@@ -284,8 +302,17 @@ export class D1MailboxRepository implements MailboxRepository {
   async patch(id: string, patch: MessagePatch, now: Date): Promise<MessageRecord | null> {
     const sets: string[] = [];
     const binds: unknown[] = [];
+    const guards: string[] = [];
     const iso = now.toISOString();
 
+    // 与写入一起检查前置状态，避免并发归档或拦截后又挂上提醒。
+    if (patch.followUp !== undefined || patch.action !== undefined || patch.snoozedUntil != null) {
+      guards.push("direction = 'inbound'");
+    }
+    if (patch.followUp !== undefined) {
+      sets.push("follow_up = ?");
+      binds.push(patch.followUp);
+    }
     if (patch.isRead !== undefined) {
       sets.push("is_read = ?");
       binds.push(patch.isRead ? 1 : 0);
@@ -298,9 +325,20 @@ export class D1MailboxRepository implements MailboxRepository {
       sets.push("archived_at = ?");
       binds.push(patch.archived ? iso : null);
     }
-    if (patch.snoozedUntil !== undefined) {
+    if (patch.snoozedUntil != null) {
+      const until = Date.parse(patch.snoozedUntil);
+      if (!Number.isFinite(until) || until <= now.getTime()) {
+        throw new ApiError(422, "VALIDATION_ERROR", "提醒时间必须晚于当前时间");
+      }
+      if (patch.archived || patch.action === "quarantine") {
+        throw new ApiError(422, "VALIDATION_ERROR", "归档或拦截时无法设置提醒");
+      }
+      if (patch.archived === undefined) guards.push("archived_at IS NULL");
+      if (patch.action === undefined) guards.push("action IN ('forward', 'inbox')");
       sets.push("snoozed_until = ?");
-      binds.push(patch.snoozedUntil);
+      binds.push(new Date(until).toISOString());
+    } else if (patch.snoozedUntil === null || patch.archived || patch.action === "quarantine") {
+      sets.push("snoozed_until = NULL");
     }
     if (patch.action !== undefined) {
       sets.push("action = ?");
@@ -323,18 +361,40 @@ export class D1MailboxRepository implements MailboxRepository {
 
     sets.push("updated_at = ?", `sync_seq = ${SYNC_SEQ_SQL}`);
     binds.push(iso, id);
+    if (patch.expectedFollowUp !== undefined) {
+      guards.push("follow_up = ?");
+      binds.push(patch.expectedFollowUp);
+    }
 
-    const [, res] = await this.db.batch([
+    const where = ["id = ?", "deleted_at IS NULL", ...guards].join(" AND ");
+    // 同一事务内读取结果，避免另一端在写入和返回前再次变更状态。
+    const [, res, snapshot] = await this.db.batch<Row>([
       bumpSyncSeq(this.db),
-      this.db
-        .prepare(`UPDATE messages SET ${sets.join(", ")} WHERE id = ? AND deleted_at IS NULL`)
-        .bind(...binds),
+      this.db.prepare(`UPDATE messages SET ${sets.join(", ")} WHERE ${where}`).bind(...binds),
+      this.db.prepare(GET_MESSAGE_SQL).bind(id),
     ]);
-    if (!res?.meta.changes) return null;
-    return this.get(id);
+    const row = snapshot?.results[0];
+    if (!row) return null;
+    const result = fromRow(row);
+    if (!res?.meta.changes) {
+      if (
+        result.direction !== "outbound" &&
+        patch.expectedFollowUp !== undefined &&
+        result.followUp !== patch.expectedFollowUp
+      ) {
+        throw new ApiError(409, "CONFLICT", "跟进状态已更改，请刷新后再试");
+      }
+      throw new ApiError(422, "VALIDATION_ERROR", "当前邮件状态不支持此操作");
+    }
+    return result;
   }
 
-  async batch(ids: string[], op: BatchOp, now: Date): Promise<BatchResult> {
+  async batch(
+    ids: string[],
+    op: BatchOp,
+    now: Date,
+    expectedFollowUpById?: ExpectedFollowUps,
+  ): Promise<BatchResult> {
     const unique = [...new Set(ids)];
     if (!unique.length) return { affected: 0, rawKeys: [] };
     const iso = now.toISOString();
@@ -343,6 +403,7 @@ export class D1MailboxRepository implements MailboxRepository {
 
     let setClause: string;
     let setBinds: unknown[];
+    let guard = "";
     switch (op) {
       case "mark_read":
         setClause = `is_read = 1, updated_at = ?, sync_seq = ${SYNC_SEQ_SQL}`;
@@ -361,13 +422,30 @@ export class D1MailboxRepository implements MailboxRepository {
         setBinds = [iso];
         break;
       case "archive":
-        setClause = `archived_at = ?, updated_at = ?, sync_seq = ${SYNC_SEQ_SQL}`;
+        setClause = `archived_at = ?, snoozed_until = NULL, updated_at = ?, sync_seq = ${SYNC_SEQ_SQL}`;
         setBinds = [iso, iso];
         break;
       case "unarchive":
         setClause = `archived_at = NULL, updated_at = ?, sync_seq = ${SYNC_SEQ_SQL}`;
         setBinds = [iso];
         break;
+      case "follow_up":
+      case "reopen_follow_up":
+      case "complete_follow_up":
+      case "clear_follow_up": {
+        // 选择列表后其他设备可能已处理邮件，批量操作只更新仍处于来源状态的记录。
+        const { from, to } = FOLLOW_UP_TRANSITIONS[op];
+        setClause = `follow_up = ?, updated_at = ?, sync_seq = ${SYNC_SEQ_SQL}`;
+        setBinds = [to, iso, ...from];
+        guard = `direction = 'inbound' AND follow_up IN (${from.map(() => "?").join(",")}) AND `;
+        if (op === "clear_follow_up") {
+          // 两种状态都允许清除。按 ID 逐封比对，避免清除另一端刚重新开启或完成的跟进。
+          if (!expectedFollowUpById) throw new ApiError(422, "VALIDATION_ERROR", "缺少原跟进状态");
+          guard += "(id, follow_up) IN (SELECT key, value FROM json_each(?)) AND ";
+          setBinds.push(JSON.stringify(expectedFollowUpById));
+        }
+        break;
+      }
     }
 
     const stmts: D1PreparedStatement[] = [bumpSyncSeq(this.db)];
@@ -377,7 +455,7 @@ export class D1MailboxRepository implements MailboxRepository {
       stmts.push(
         this.db
           .prepare(
-            `UPDATE messages SET ${setClause} WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+            `UPDATE messages SET ${setClause} WHERE ${guard}id IN (${placeholders}) AND deleted_at IS NULL`,
           )
           .bind(...setBinds, ...chunk),
       );
@@ -395,24 +473,28 @@ export class D1MailboxRepository implements MailboxRepository {
           sum(CASE WHEN direction = 'inbound' AND action = 'forward' AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) AND is_read = 0 THEN 1 ELSE 0 END) AS focus_unread,
           sum(CASE WHEN direction = 'inbound' AND action = 'inbox' AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) AND is_read = 0 THEN 1 ELSE 0 END) AS inbox_unread,
           sum(CASE WHEN direction = 'inbound' AND action = 'quarantine' AND archived_at IS NULL AND is_read = 0 THEN 1 ELSE 0 END) AS quarantine_unread,
-          sum(CASE WHEN archived_at IS NULL AND snoozed_until IS NOT NULL AND snoozed_until > ? THEN 1 ELSE 0 END) AS snoozed_count,
+          sum(CASE WHEN direction = 'inbound' AND action IN ('forward', 'inbox') AND archived_at IS NULL AND snoozed_until > ? THEN 1 ELSE 0 END) AS snoozed_count,
+          min(CASE WHEN direction = 'inbound' AND action IN ('forward', 'inbox') AND archived_at IS NULL AND snoozed_until > ? THEN snoozed_until END) AS next_snoozed_until,
           sum(CASE WHEN direction = 'inbound' AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) AND is_read = 0 THEN 1 ELSE 0 END) AS total_unread
         FROM messages WHERE deleted_at IS NULL`,
       )
-      .bind(nowIso, nowIso, nowIso, nowIso)
+      .bind(nowIso, nowIso, nowIso, nowIso, nowIso)
       .first<{
         focus_unread: number | null;
         inbox_unread: number | null;
         quarantine_unread: number | null;
         snoozed_count: number | null;
+        next_snoozed_until: string | null;
         total_unread: number | null;
       }>();
 
     return {
+      generatedAt: nowIso,
       focusUnread: row?.focus_unread ?? 0,
       inboxUnread: row?.inbox_unread ?? 0,
       quarantineUnread: row?.quarantine_unread ?? 0,
       snoozedCount: row?.snoozed_count ?? 0,
+      nextSnoozedUntil: row?.next_snoozed_until ?? null,
       totalUnread: row?.total_unread ?? 0,
     };
   }

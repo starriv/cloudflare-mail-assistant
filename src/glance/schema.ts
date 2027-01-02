@@ -23,14 +23,16 @@ function validItems<T>(schema: z.ZodType<T>) {
 }
 const refs = validItems(z.union([z.string(), z.number()]));
 
+export const IMPORTANT_TAG = "重点邮件";
+
 const RawImportantSchema = z.object({
   title: z.string().transform((s) => truncate(singleLine(s), 60)),
   summary: z.string().transform((s) => truncate(singleLine(s), 220)),
   urgency: z.enum(["urgent", "action", "info"]).catch("action"),
   tag: z
     .string()
-    .catch("需跟进")
-    .transform((s) => truncate(singleLine(s), 20) || "需跟进"),
+    .catch(IMPORTANT_TAG)
+    .transform((s) => truncate(singleLine(s), 20) || IMPORTANT_TAG),
   messageIds: refs,
 });
 
@@ -212,7 +214,7 @@ export function normalizeGlance(
         const m = messagesById.get(id);
         if (!m || verification(id) || todoIds.has(id)) continue;
         if (m.category === "action_required" || m.action === "forward") {
-          addImportant([id], { ...sourceText(m), urgency: "action", tag: "需跟进" });
+          addImportant([id], { ...sourceText(m), urgency: "info", tag: IMPORTANT_TAG });
         }
       }
       continue;
@@ -234,7 +236,7 @@ export function normalizeGlance(
       title: item.title,
       summary: item.summary,
       urgency: high ? "urgent" : "action",
-      tag: high ? "需尽快处理" : "需跟进",
+      tag: IMPORTANT_TAG,
     });
   }
   for (const t of todos) {
@@ -242,7 +244,7 @@ export function normalizeGlance(
       title: t.title,
       summary: t.detail || t.title,
       urgency: t.priority === "high" ? "urgent" : "action",
-      tag: "需跟进",
+      tag: IMPORTANT_TAG,
     });
   }
 
@@ -304,7 +306,7 @@ export function normalizeGlance(
     if (claimed.has(id)) continue;
     const fields = sourceText(m);
     if (m.category === "action_required" || m.action === "forward") {
-      addImportant([id], { ...fields, urgency: "action", tag: "需跟进" });
+      addImportant([id], { ...fields, urgency: "info", tag: IMPORTANT_TAG });
     } else if (preferLow(id) && m.category) {
       addLow(m.category, "", fields.summary, [id]);
     } else {
@@ -319,6 +321,7 @@ export function normalizeGlance(
     }
   }
   return {
+    // 快照保留原始标签和紧急度，避免在全部完成期间刷新后无法恢复提示。
     report: { overview: validated.overview, importantItems, normalItems, lowPriorityGroups },
     todos,
   };

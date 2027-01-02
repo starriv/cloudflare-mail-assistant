@@ -43,7 +43,9 @@ export class MailServer {
   delay = 0;
   delayed: RegExp | null = null;
   drop: RegExp | null = null;
-  tamper: ((path: string) => Response | undefined | Promise<Response | undefined>) | null = null;
+  tamper:
+    | ((path: string, request: Request) => Response | undefined | Promise<Response | undefined>)
+    | null = null;
   unread = counts.focusUnread;
   readonly log: Entry[] = [];
   readonly drafts = new Map<string, Record<string, unknown>>();
@@ -213,7 +215,7 @@ export class MailServer {
     if (this.gateway) return new Response("Gateway error", { status: this.gateway });
     const denied = this.access(request, url);
     if (denied) return denied;
-    const replaced = await this.tamper?.(url.pathname);
+    const replaced = await this.tamper?.(url.pathname, request);
     if (replaced) return replaced;
     if (url.pathname.startsWith("/dashboard/api/")) {
       const response = this.api(request.method, url, request.headers, body);

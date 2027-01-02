@@ -121,6 +121,9 @@ export const ACTIONS = ["forward", "inbox", "quarantine"] as const;
 export type Action = (typeof ACTIONS)[number];
 export type StoredAction = Action | "sent";
 
+export const FOLLOW_UP_STATUSES = ["none", "pending", "done"] as const;
+export type FollowUpStatus = (typeof FOLLOW_UP_STATUSES)[number];
+
 export type DecisionSource = "rule" | "ai" | "fallback" | "user";
 
 export const DIRECTIONS = ["inbound", "outbound"] as const;
@@ -163,6 +166,7 @@ export interface MessageRecord {
   hasAttachments?: boolean;
   isRead?: boolean;
   isStarred?: boolean;
+  followUp?: FollowUpStatus;
   archivedAt?: string | null;
   snoozedUntil?: string | null;
   updatedAt?: string;

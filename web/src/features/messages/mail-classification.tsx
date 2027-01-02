@@ -1,7 +1,7 @@
 import {
   Bell,
+  ChatText,
   Key,
-  ListChecks,
   Newspaper,
   Prohibit,
   Receipt,
@@ -17,7 +17,7 @@ import { HUE_PALETTES } from "@/lib/tokens";
 
 const CATEGORY_ICONS = {
   verification: Key,
-  action_required: ListChecks,
+  action_required: ChatText,
   personal: UserCircle,
   transaction: Receipt,
   notification: Bell,
@@ -40,10 +40,13 @@ export function MailCategory({
     <span
       className={cn(
         "inline-flex items-center gap-1.5 font-medium text-glaze-label",
-        category === "action_required" && "text-glaze-warn-fg",
         (category === "spam" || category === "phishing") && "text-glaze-danger-fg",
       )}
-      style={withIcon && category ? { color: HUE_PALETTES[categoryHue(category)][700] } : undefined}
+      style={
+        withIcon && category && category !== "action_required"
+          ? { color: HUE_PALETTES[categoryHue(category)][700] }
+          : undefined
+      }
     >
       {withIcon && <Icon size={17} weight="duotone" aria-hidden="true" className="shrink-0" />}
       {t(`domain.categories.${category ?? "unclassified"}`)}

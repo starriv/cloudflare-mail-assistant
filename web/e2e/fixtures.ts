@@ -43,6 +43,7 @@ export const messages: V1MessageDetailDto[] = Array.from({ length: 60 }, (_, ind
     dmarc: "pass",
     hasRaw: true,
     hasAttachments: false,
+    followUp: "none",
     isRead: index > 6,
     isStarred: index % 9 === 0,
     archivedAt: null,
@@ -68,6 +69,7 @@ export const counts: MailboxCounts = {
   inboxUnread: 3,
   quarantineUnread: 0,
   snoozedCount: 1,
+  nextSnoozedUntil: null,
   totalUnread: 10,
 };
 

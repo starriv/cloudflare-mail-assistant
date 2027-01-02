@@ -123,7 +123,7 @@ export const en: TranslationDict = {
     },
     categories: {
       verification: "Verification",
-      action_required: "Action Required",
+      action_required: "Requests",
       personal: "Personal",
       transaction: "Transactions",
       notification: "Notifications",
@@ -188,7 +188,12 @@ export const en: TranslationDict = {
     loadingList: "Loading messages…",
     emptySearch: "No messages match your search",
     expandSearch: "Search all incoming mail",
+    batchSkipped: "Skipped {{count}} because they changed or were deleted.",
     batchResult: {
+      follow_up: "Marked for follow-up · {{count}}",
+      reopen_follow_up: "Follow-ups reopened · {{count}}",
+      complete_follow_up: "Follow-ups completed · {{count}}",
+      clear_follow_up: "Follow-ups removed · {{count}}",
       mark_read: "Marked as read · {{count}}",
       mark_unread: "Marked as unread · {{count}}",
       archive: "Archived · {{count}}",
@@ -204,7 +209,7 @@ export const en: TranslationDict = {
     tableAria: "Processed messages",
     colMail: "Message",
     colCategory: "Category",
-    colOutcome: "Outcome",
+    categoryScope: "Category · {{category}}",
     colTime: "Received",
     dmarcWarn: "DMARC check failed",
     recent: "Last {{range}}",
@@ -574,6 +579,22 @@ export const en: TranslationDict = {
     },
     composeBtn: "Compose",
     read: "Read",
+    followUp: {
+      empty: "No pending follow-ups in this view",
+      viewDone: "View completed",
+      conflict: "Follow-up changed elsewhere. Refreshing the message.",
+      label: "Follow-up",
+      all: "All follow-up states",
+      none: "No follow-up",
+      pending: "Pending",
+      done: "Done",
+      add: "Mark for follow-up",
+      shortAdd: "Follow up",
+      complete: "Mark as done",
+      reopen: "Reopen",
+      clear: "Remove follow-up",
+      undo: "Undo",
+    },
     readStatus: "Read status",
     anyReadStatus: "All",
     readOnly: "Read only",
@@ -640,6 +661,7 @@ export const en: TranslationDict = {
       current: "Viewing",
     },
     feedback: {
+      unconfirmed: "Change not confirmed. Check the current status before trying again.",
       sectionTitle: "Change how this is handled",
       scopeLegend: "Apply to:",
       scopeNone: "Only this email",
@@ -685,7 +707,11 @@ export const en: TranslationDict = {
       hideBcc: "Hide Bcc",
       invalidBcc: "Check the Bcc addresses.",
       replyHint:
-        "The sender {{address}} requested replies at a different address. Check the To field.",
+        "The sender {{address}} requested replies at a different address. Check that {{target}} should receive this message.",
+      replyChecking: "Checking the original reply address…",
+      replyCheckFailed: "Couldn't check the original reply address. Retry before sending.",
+      replyOriginalMissing:
+        "The original message is no longer available. Check all recipients before sending.",
       subjectLimit: "Shorten the subject to 300 characters or fewer.",
       htmlHint:
         "This draft includes HTML. Edited body text isn’t saved automatically. Saving or sending it replaces the HTML version with plain text.",
@@ -736,6 +762,8 @@ export const en: TranslationDict = {
       deleteDraftFailedToast: "Failed to delete draft: {{message}}",
       sentToast: "Message sent",
       sendFailedToast: "Send failed: {{message}}",
+      recipientsChanged:
+        "The draft’s recipients changed. Nothing was sent. Reopen the draft and check To, Cc and Bcc.",
       sendUncertain:
         "Couldn’t confirm whether this was sent. Retrying won’t send it twice. Before editing, check Sent.",
       invalidRecipient:
@@ -826,12 +854,12 @@ export const en: TranslationDict = {
     mobileReportTab: "Summary",
     mobileTodosTab: "Todos",
     counts: {
-      important: "Needs action · {{count}}",
+      important: "Highlights · {{count}}",
       normal: "Good to know · {{count}}",
       low: "Low priority · {{count}}",
     },
     sections: {
-      important: "Needs your attention",
+      important: "Highlights",
       normal: "Good to know",
       low: "Low priority",
     },

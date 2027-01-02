@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { RANGES, type RangeKey } from "../dashboard/query";
+import { FOLLOW_UP_TRANSITIONS } from "../domain/message-state";
 import {
   ACTIONS,
   API_SCOPES,
   CATEGORIES,
   DEVICE_PLATFORMS,
   DIRECTIONS,
+  FOLLOW_UP_STATUSES,
   IMPORTANCE,
 } from "../domain/types";
 import { MAIL_BATCH_LIMIT, MAIL_SEARCH_LIMIT } from "./contract";
@@ -32,6 +34,7 @@ const V1MessageQuerySchema = z.object({
   outcome: z.enum(ACTIONS).optional().catch(undefined),
   view: z.enum(MAILBOX_VIEWS).catch("focus"),
   direction: z.enum(DIRECTIONS).optional().catch(undefined),
+  followUp: z.enum(FOLLOW_UP_STATUSES).optional().catch(undefined),
   category: z
     .enum([...CATEGORIES, "unclassified"])
     .optional()
@@ -70,6 +73,7 @@ export function parseV1MessageQuery(params: URLSearchParams): V1MessageQuery {
   if (q.range) out.range = q.range;
   if (q.outcome) out.outcome = q.outcome;
   if (q.direction) out.direction = q.direction;
+  if (q.followUp) out.followUp = q.followUp;
   if (q.category) out.category = q.category;
   if (q.importance) out.importance = q.importance;
   if (q.hasAttachments) out.hasAttachments = true;
@@ -106,16 +110,40 @@ export const PatchMessageSchema = z
   .object({
     isRead: z.boolean().optional(),
     isStarred: z.boolean().optional(),
+    followUp: z.enum(FOLLOW_UP_STATUSES).optional(),
+    expectedFollowUp: z.enum(FOLLOW_UP_STATUSES).optional(),
     archived: z.boolean().optional(),
     snoozedUntil: z.iso.datetime().nullable().optional(),
     action: z.enum(ACTIONS).optional(),
   })
-  .strict();
+  .strict()
+  .refine((patch) => patch.expectedFollowUp === undefined || patch.followUp !== undefined, {
+    path: ["expectedFollowUp"],
+    message: "校验原跟进状态时必须同时指定目标跟进状态",
+  });
 
-export const BatchMessagesSchema = z.object({
-  ids: z.array(z.string().regex(UUID_LIKE)).min(1).max(MAIL_BATCH_LIMIT),
-  op: z.enum(BATCH_OPS),
-});
+export const BatchMessagesSchema = z
+  .object({
+    ids: z.array(z.string().regex(UUID_LIKE)).min(1).max(MAIL_BATCH_LIMIT),
+    op: z.enum(BATCH_OPS),
+    expectedFollowUpById: z
+      .record(z.string().regex(UUID_LIKE), z.enum(FOLLOW_UP_TRANSITIONS.clear_follow_up.from))
+      .optional(),
+  })
+  .refine(
+    ({ ids, op, expectedFollowUpById }) => {
+      if (op !== "clear_follow_up") return expectedFollowUpById === undefined;
+      return (
+        expectedFollowUpById !== undefined &&
+        Object.keys(expectedFollowUpById).length === new Set(ids).size &&
+        ids.every((id) => Object.hasOwn(expectedFollowUpById, id))
+      );
+    },
+    {
+      path: ["expectedFollowUpById"],
+      message: "仅批量清除跟进时需要提供每封邮件的原跟进状态",
+    },
+  );
 
 export const FeedbackSchema = z.object({
   action: z.enum(ACTIONS),
@@ -174,6 +202,15 @@ export const SendMailSchema = z.object({
   htmlBody: z.string().max(500_000).nullable().optional(),
   replyToMessageId: z.string().regex(UUID_LIKE).nullable().optional(),
   attachmentIds: z.array(z.string().regex(UUID_LIKE)).max(20).optional(),
+});
+
+export const SendDraftSchema = z.strictObject({
+  // An omitted field would miss a newly added Cc or Bcc. Require the whole
+  // envelope when supplied, including empty recipient lists.
+  expectedRecipients: SendMailSchema.pick({ to: true, cc: true, bcc: true })
+    .required()
+    .strict()
+    .optional(),
 });
 
 export const AiDraftSchema = z.object({

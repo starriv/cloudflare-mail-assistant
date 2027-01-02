@@ -13,10 +13,19 @@ import {
 } from "@phosphor-icons/react";
 import type { RemoteImagesDecisionSource } from "@server/api/contract";
 import type { V1MessageDetailDto } from "@server/api/dto";
+import { activeSnooze, canSnooze } from "@server/domain/message-state";
 import { cn } from "cn";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Activity, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { mailboxApi, useBatchMessages, useMailboxMessage, useMessageBody, useThread } from "@/api";
+import {
+  mailboxApi,
+  messageGone,
+  useBatchMessages,
+  useMailboxMessage,
+  useMessageBody,
+  useThread,
+} from "@/api";
+import { useSnoozeExpiry } from "@/api/hooks/use-snooze-expiry";
 import { Menu, type MenuItemConfig } from "@/components/action-menu";
 import { Dialog, Drawer } from "@/components/dialogs";
 import { Button } from "@/components/ui/button";
@@ -28,6 +37,7 @@ import { useDateFormat } from "@/lib/format";
 import { authLabel } from "@/lib/labels";
 import { PRESS_CLASS } from "@/lib/motion";
 import type { ComposeSeed } from "./compose-dialog";
+import { FollowUpControl } from "./follow-up";
 import { MailActions } from "./mail-actions";
 import { MailCategory, MailOutcome } from "./mail-classification";
 import { attachmentSize, replySubject } from "./mail-content";
@@ -35,6 +45,7 @@ import { MailHtmlFrame } from "./mail-html-frame";
 import { MessageAssistant } from "./message-assistant";
 import { senderOf } from "./message-table";
 import { snoozeOptions } from "./snooze";
+import { useFollowUp } from "./use-follow-up";
 
 export function MessageDetail({
   id,
@@ -53,10 +64,27 @@ export function MessageDetail({
   const patch = useMailAction();
   const batch = useBatchMessages();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [checkingImages, setCheckingImages] = useState(false);
 
-  const msgId = query.data?.id;
-  const msgDir = query.data?.direction;
-  const msgRead = query.data?.isRead;
+  async function recheckImages() {
+    // Another device may have blocked this mail without a local focus change.
+    // Close the gap before the query observer re-renders with isFetching.
+    setCheckingImages(true);
+    try {
+      await query.refetch({ cancelRefetch: false });
+    } finally {
+      setCheckingImages(false);
+    }
+  }
+
+  // An old detail may survive both navigation and a failed refresh. Do not
+  // display it, act on it, or auto-mark it read before this opening is verified.
+  const retained = query.isFetchedAfterMount && !messageGone(query.error) ? query.data : undefined;
+  const message = query.isSuccess ? retained : undefined;
+  if (confirmOpen && !message) setConfirmOpen(false);
+  const msgId = message?.id;
+  const msgDir = message?.direction;
+  const msgRead = message?.isRead;
   const mutatePatch = patch.mutate;
 
   // Auto-mark unread inbound email as read once per opening. Tracking the id keeps a
@@ -73,24 +101,16 @@ export function MessageDetail({
     }
   }, [id, msgId, msgDir, msgRead, mutatePatch]);
 
-  const title = query.data
-    ? query.data.subject || t("common.noSubject")
+  const title = message
+    ? message.subject || t("common.noSubject")
     : query.isError
       ? t("messages.detail.loadFailed")
       : t("common.loading");
-  const detailStatus =
-    query.isFetching || query.isPending ? (
-      <p className="m-0 text-[14px] text-glaze-subtle" aria-live="polite">
-        {t("messages.detail.loading")}
-      </p>
-    ) : query.isError ? (
-      <ReadError message={query.error.message} retry={() => void query.refetch()} />
-    ) : null;
 
   async function confirmDelete() {
-    if (!query.data) return;
+    if (!message) return;
     try {
-      const res = await batch.mutateAsync({ ids: [query.data.id], op: "delete" });
+      const res = await batch.mutateAsync({ ids: [message.id], op: "delete" });
       setConfirmOpen(false);
       onClose();
       toast({ title: t("messages.deleteSuccess", { count: res.affected }), status: "normal" });
@@ -152,21 +172,21 @@ export function MessageDetail({
         }}
         title={title}
         description={
-          query.data
-            ? query.data.direction === "outbound"
-              ? t("mailbox.toPrefix", { to: query.data.toAddress })
-              : senderOf(query.data)
+          message
+            ? message.direction === "outbound"
+              ? t("mailbox.toPrefix", { to: message.toAddress })
+              : senderOf(message)
             : undefined
         }
         footer={
-          query.data ? (
+          message ? (
             <div className="flex w-full flex-wrap items-center justify-end gap-2">
-              {query.data.hasRaw && (
+              {message.hasRaw && (
                 <a
-                  href={mailboxApi.rawUrl(query.data.id)}
+                  href={mailboxApi.rawUrl(message.id)}
                   aria-label={t("messages.detail.downloadRaw")}
                   title={t("messages.detail.downloadRaw")}
-                  download={`${query.data.id}.eml`}
+                  download={`${message.id}.eml`}
                   className={`glaze-focus inline-flex me-auto min-h-9 items-center justify-center gap-2 rounded-full bg-glaze-pill px-3 text-center text-[13.5px] font-semibold text-glaze-ink no-underline hover:bg-glaze-soft-hover ${PRESS_CLASS}`}
                 >
                   <DownloadSimple size={16} weight="bold" aria-hidden="true" />
@@ -177,10 +197,10 @@ export function MessageDetail({
                 type="button"
                 variant="primary"
                 size="sm"
-                onClick={() => openManualReply(query.data)}
+                onClick={() => openManualReply(message)}
               >
                 <ArrowBendUpLeft size={15} weight="bold" aria-hidden="true" />
-                {query.data.direction === "outbound"
+                {message.direction === "outbound"
                   ? t("outbox.followUpBtn")
                   : t("mailbox.compose.replyTitle")}
               </Button>
@@ -188,23 +208,32 @@ export function MessageDetail({
           ) : undefined
         }
       >
-        {query.data ? (
-          <div className="flex flex-col gap-4">
-            <DetailActionToolbar
-              m={query.data}
-              deleting={batch.isPending}
-              onDelete={() => setConfirmOpen(true)}
-            />
-            <DetailBody
-              key={query.data.id}
-              m={query.data}
-              detailStatus={detailStatus}
-              onSelectThreadMessage={onSelectMessage}
-              onOpenCompose={onOpenCompose}
-            />
-          </div>
+        {/* Suspend the assistant on transient errors without discarding an unfinished reply. */}
+        {retained && (
+          <Activity mode={message ? "visible" : "hidden"}>
+            <div className="flex flex-col gap-4">
+              <DetailActionToolbar
+                m={retained}
+                deleting={batch.isPending}
+                onDelete={() => setConfirmOpen(true)}
+              />
+              <DetailBody
+                key={retained.id}
+                m={retained}
+                checking={query.isFetching || checkingImages}
+                recheckImages={recheckImages}
+                onSelectThreadMessage={onSelectMessage}
+                onOpenCompose={onOpenCompose}
+              />
+            </div>
+          </Activity>
+        )}
+        {message ? null : query.isError && !query.isFetching ? (
+          <ReadError message={query.error.message} retry={() => void query.refetch()} />
         ) : (
-          detailStatus
+          <p className="m-0 text-[14px] text-glaze-subtle" aria-live="polite">
+            {t("messages.detail.loading")}
+          </p>
         )}
       </Drawer>
 
@@ -260,7 +289,20 @@ function DetailActionToolbar({
   const toast = useToast();
   const patch = useMailAction();
 
-  const [clock, setClock] = useState(() => new Date());
+  const { changeFollowUp, pendingFollowUpIds } = useFollowUp();
+  const followUp = (
+    <FollowUpControl
+      message={m}
+      detail
+      disabled={deleting || patch.isPending || pendingFollowUpIds.has(m.id)}
+      onChange={changeFollowUp}
+    />
+  );
+
+  const [clock, setClock] = useState(Date.now);
+  // Update the badge and menu without reloading the message body.
+  const offset = useSnoozeExpiry(m.snoozedUntil, () => setClock(Date.now()));
+  const snoozeUntil = activeSnooze(m, Date.now() + offset);
   function snooze(until: string | null) {
     patch.mutate(
       { id: m.id, patch: { snoozedUntil: until } },
@@ -273,12 +315,14 @@ function DetailActionToolbar({
       },
     );
   }
-  const snoozeItems: MenuItemConfig[] = snoozeOptions(clock).map(({ preset, until }) => ({
-    id: preset,
-    label: t(`mailbox.snooze.${preset}`),
-    onSelect: () => snooze(until),
-  }));
-  if (m.snoozedUntil)
+  const snoozeItems: MenuItemConfig[] = snoozeOptions(new Date(clock + offset)).map(
+    ({ preset, until }) => ({
+      id: preset,
+      label: t(`mailbox.snooze.${preset}`),
+      onSelect: () => snooze(until),
+    }),
+  );
+  if (snoozeUntil)
     snoozeItems.push({
       id: "clear",
       label: t("mailbox.snooze.clear"),
@@ -318,7 +362,7 @@ function DetailActionToolbar({
 
   const deleteIcon = <Trash size={15} weight="bold" aria-hidden="true" />;
   if (isMobile) {
-    if (m.direction === "inbound") {
+    if (canSnooze(m)) {
       for (const [index, option] of snoozeItems.entries()) {
         actions.push({
           ...option,
@@ -339,12 +383,15 @@ function DetailActionToolbar({
     });
     return (
       <div className="flex items-center gap-2">
-        <DetailMetadata m={m} />
+        <div className="flex flex-1 min-w-0 flex-wrap items-center gap-2">
+          {followUp}
+          <DetailMetadata m={m} snooze={snoozeUntil} />
+        </div>
         <MailActions
           subject={m.subject.trim() || t("common.noSubject")}
           items={actions}
           pending={patch.isPending || deleting}
-          onOpen={() => setClock(new Date())}
+          onOpen={() => setClock(Date.now())}
         />
       </div>
     );
@@ -353,6 +400,7 @@ function DetailActionToolbar({
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex flex-wrap items-center gap-2">
+        {followUp}
         {actions.map((action) => (
           <Button
             key={action.id}
@@ -366,10 +414,10 @@ function DetailActionToolbar({
             {action.label}
           </Button>
         ))}
-        {m.direction === "inbound" && (
+        {canSnooze(m) && (
           <Menu
             items={snoozeItems}
-            onOpen={() => setClock(new Date())}
+            onOpen={() => setClock(Date.now())}
             trigger={
               <Button type="button" variant="secondary" size="sm" disabled={patch.isPending}>
                 <Clock size={14} weight="bold" aria-hidden="true" />
@@ -390,7 +438,7 @@ function DetailActionToolbar({
           {t("messages.delete")}
         </Button>
       </div>
-      <DetailMetadata m={m} />
+      <DetailMetadata m={m} snooze={snoozeUntil} />
     </div>
   );
 }
@@ -417,7 +465,7 @@ function Section({
   );
 }
 
-function DetailMetadata({ m }: { m: V1MessageDetailDto }) {
+function DetailMetadata({ m, snooze }: { m: V1MessageDetailDto; snooze: string | null }) {
   const { t } = useTranslation();
   const fmt = useDateFormat();
 
@@ -438,7 +486,8 @@ function DetailMetadata({ m }: { m: V1MessageDetailDto }) {
         </>
       )}
       <MailOutcome action={m.action} />
-      {m.importance === "high" && (
+      {m.archivedAt && <span>{t("mailbox.views.archived")}</span>}
+      {m.importance === "high" && m.action !== "forward" && (
         <span className="font-medium text-glaze-warn-fg">
           {t("messages.detail.highImportance")}
         </span>
@@ -450,10 +499,10 @@ function DetailMetadata({ m }: { m: V1MessageDetailDto }) {
       >
         {fmt.short(m.receivedAt)}
       </time>
-      {m.snoozedUntil && (
+      {snooze && (
         <span className="inline-flex items-center gap-1 text-xs text-glaze-active-icon">
           <Clock size={14} aria-hidden="true" />
-          {t("mailbox.snooze.untilBadge", { time: fmt.short(m.snoozedUntil) })}
+          {t("mailbox.snooze.untilBadge", { time: fmt.short(snooze) })}
         </span>
       )}
     </div>
@@ -462,12 +511,14 @@ function DetailMetadata({ m }: { m: V1MessageDetailDto }) {
 
 function DetailBody({
   m,
-  detailStatus,
+  checking,
+  recheckImages,
   onSelectThreadMessage,
   onOpenCompose,
 }: {
   m: V1MessageDetailDto;
-  detailStatus: ReactNode;
+  checking: boolean;
+  recheckImages: () => Promise<void>;
   onSelectThreadMessage: (id: string) => void;
   onOpenCompose: (seed: ComposeSeed) => void;
 }) {
@@ -491,19 +542,23 @@ function DetailBody({
 
   const { id: messageId, hasRaw } = m;
   const fallbackText = m.snippet;
-  // Both queries retain old data on failure or while refreshing. Wait for
-  // current archive availability and classification before using cached HTML.
-  const canRead = hasRaw && !detailStatus;
-  const { query, loading } = useMessageBody(messageId, remoteImages, canRead);
-  const data = canRead && query.isSuccess && !loading ? query.data : undefined;
+  const { query, loading } = useMessageBody(messageId, remoteImages, hasRaw);
+  const data = hasRaw && query.isSuccess && !loading ? query.data : undefined;
   const hasHtml = Boolean(data?.html);
   const canSwitch = hasHtml && Boolean(data?.text.trim());
   const shown = Boolean(
     data?.remoteImagesShown && (remoteImages === "show" || remoteImages === "auto"),
   );
 
+  // Keep a rendered frame intact on focus. A new frame (including one
+  // restored from plain text) must wait for current image permissions.
+  const remoteHtml = mode === "html" && shown ? data?.html : undefined;
+  const [approvedHtml, setApprovedHtml] = useState<string | null>();
+  const waitingForPolicy = checking && remoteHtml && remoteHtml !== approvedHtml;
+  if (!waitingForPolicy && remoteHtml !== approvedHtml) setApprovedHtml(remoteHtml);
+
   const images =
-    mode === "html" && hasHtml && data?.hasRemoteImages ? (
+    !waitingForPolicy && mode === "html" && hasHtml && data?.hasRemoteImages ? (
       <RemoteImagesNotice
         shown={shown}
         source={remoteImages === "auto-restricted" ? "rule" : data.remoteImagesDecision?.source}
@@ -526,19 +581,22 @@ function DetailBody({
                 { value: "html", label: t("mailbox.body.tabHtml") },
                 { value: "text", label: t("mailbox.body.tabText") },
               ]}
-              onValueChange={setMode}
+              onValueChange={(next) => {
+                if (next === "html" && shown && data?.hasRemoteImages && !checking) {
+                  void recheckImages();
+                }
+                setMode(next);
+              }}
             />
           ) : undefined
         }
       >
-        {detailStatus ? (
-          detailStatus
-        ) : !hasRaw ? (
+        {!hasRaw ? (
           <div className="rounded-inner bg-glaze-soft p-4 text-[13.5px] leading-6 whitespace-pre-wrap text-glaze-ink [overflow-wrap:anywhere]">
             {fallbackText && <p className="m-0 mb-2">{fallbackText}</p>}
             <span className="text-xs text-glaze-muted">{t("messages.detail.noRaw")}</span>
           </div>
-        ) : loading ? (
+        ) : loading || waitingForPolicy ? (
           <p
             role="status"
             className="m-0 rounded-inner bg-glaze-soft p-4 text-[13px] text-glaze-subtle"
